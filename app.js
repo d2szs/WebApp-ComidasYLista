@@ -1545,10 +1545,11 @@ async function openPlannedSlot(isoDate, slot) {
 }
 
 // Guardado desde la ventana (C-19, C-20, D-11): se cierra también la ventana y sale el aviso con
-// la fecha y el tipo guardados; los contadores se piden sin esperar al tiempo real
+// la fecha y el tipo guardados, como confirmación (033 C-1, D-1); los contadores se piden sin
+// esperar al tiempo real
 function finishPlanned(planned, meal) {
   closePlanner();
-  showInfo(plannedText(planned.name, meal.tipo, meal.fecha, getToday()));
+  showError(plannedText(planned.name, meal.tipo, meal.fecha, getToday()), 'action', 'confirmation');
   loadRecipeCounts();
 }
 
