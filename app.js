@@ -1217,8 +1217,10 @@ async function loadRecipes() {
   recipeState.tags = keptTags(recipeState.tags, recipeState.items); // C-51
   pickerState.tags = keptTags(pickerState.tags, recipeState.items); // 030: igual en la ventana
   const pickerGone = checkPickerGone(); // 030 C-35, D-18
-  // C-30, D-19: la abierta ya no está (y no es un borrado propio): a la lista, con aviso
-  const gone = recipeState.openId && recipeState.openId !== recipeState.deletingId
+  // C-30, D-19: la abierta ya no está (y no es un borrado propio): a la lista, con aviso.
+  // La que abrió el tour, sin aviso: el paso se vuelve a preparar con otra (034 C-21, D-11)
+  const tourOpened = tourState.active && recipeState.openId === tourState.recipeId;
+  const gone = recipeState.openId && recipeState.openId !== recipeState.deletingId && !tourOpened
     && !recipeState.items.some((r) => r.id === recipeState.openId);
   // 032 C-24, D-12: la receta de la ventana ya no está; un formulario encima sigue abierto
   if ($('planner').open && !recipeState.items.some((r) => r.id === plannerState.recipeId)) closePlanner();
@@ -4218,6 +4220,24 @@ const TOUR_STEPS = {
       return [...(block?.querySelectorAll('.dish-save-recipe') || [])].find((b) => b.textContent === 'Ver receta') || null;
     },
   },
+  plan: { // C-18, D-11: la primera receta sin búsqueda ni filtros, en el orden guardado
+    prepare: () => openTourRecipe(),
+    target: () => (tourRecipeOpen() ? $('recipe-detail').querySelector('.recipe-plan') : null),
+  },
+  made: { // la línea "Hecha…" / "Nunca hecha" de esa receta
+    prepare: () => openTourRecipe(),
+    target: () => (tourRecipeOpen() ? $('recipe-detail').querySelector('.recipe-detail-made') : null),
+  },
+  order: { // D-11: la lista (el detalle la tapa por debajo de 1024 px) y la fila "Ordenar:"
+    prepare() {
+      showTourRecipes();
+      if (!recipeState.items.length) return false;
+      renderRecipes();
+      window.scrollTo(0, 0);
+      return true;
+    },
+    target: () => (currentScreen === 'recipes' && !recipeState.openId ? $('recipe-order').closest('.recipe-filter-row') : null),
+  },
   news: {
     prepare() {
       openUserMenu();
@@ -4228,6 +4248,26 @@ const TOUR_STEPS = {
   },
 };
 const TOUR_BUILT = new Set(Object.keys(TOUR_STEPS));
+
+// Recetas sin búsqueda, etiquetas ni tiempo, con el orden guardado y sin detalle (C-18, D-11),
+// sin recordar la pantalla (C-16)
+function showTourRecipes() {
+  showAppScreen('recipes', { remember: false });
+  resetRecipeFilters(); // también si ya estaba en Recetas; solo lee el orden guardado
+}
+
+// Pasos 3 y 4: abre la primera receta de esa lista y guarda su id (D-11); sin recetas, false
+function openTourRecipe() {
+  showTourRecipes();
+  const [first] = sortRecipes(recipeState.items, readRecipeOrder(), recipeState.counts);
+  tourState.recipeId = first?.id ?? null;
+  if (!first) return false;
+  openRecipe(first.id);
+  return true;
+}
+
+const tourRecipeOpen = () => currentScreen === 'recipes' && tourState.recipeId !== null
+  && recipeState.openId === tourState.recipeId && Boolean(openedRecipe(recipeScreen));
 const TOUR_SPOT_MARGIN = 4; // px de hueco alrededor de lo señalado (D-6)
 const TOUR_BLOCKED_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
 
@@ -4235,11 +4275,12 @@ const TOUR_BLOCKED_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown',
 // token: sube en cada preparación, para descartar una anterior; retried: el paso ya se preparó
 // otra vez porque lo señalado desapareció (D-8); scrolled: ya se trajo a la vista (D-7)
 // snapshot: cómo estaba la app al empezar y qué versiones enseñaba la ventana (D-12);
-// mealType: tipo de la comida desplegada en el paso 2 (D-10)
+// mealType: tipo de la comida desplegada en el paso 2 (D-10); recipeId: receta que abrió (D-11)
 function initialTourState() {
   return {
     active: false, steps: [], index: 0, opened: {}, token: 0, preparing: false,
     retried: false, scrolled: false, frame: null, target: null, snapshot: null, mealType: null,
+    recipeId: null,
   };
 }
 let tourState = initialTourState();
