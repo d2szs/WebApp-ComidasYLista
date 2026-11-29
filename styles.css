@@ -786,6 +786,49 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--color-prima
 @media (min-width: 600px) {
   .news { height: fit-content; max-height: calc(100dvh - 2rem); }
 }
+.news-tour { margin-top: 0.2rem; }
+/* ===== Tour (034 C-11, C-12, C-25, D-6, D-7): a pantalla completa y transparente; la sombra
+   del hueco oscurece todo lo demás; el bocadillo, con texto largo, se desplaza por dentro ===== */
+.tour {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  overflow: hidden;
+}
+.tour::backdrop { background: transparent; }
+.tour-spot {
+  position: absolute;
+  border-radius: var(--radius);
+  box-shadow: 0 0 0 100vmax rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+.tour-bubble {
+  position: absolute;
+  width: min(22rem, calc(100vw - 24px));
+  max-height: calc(100dvh - 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
+  overflow-wrap: anywhere;
+}
+.tour-text { margin: 0 0 0.5rem; }
+.tour-count { margin: 0 0 0.75rem; color: var(--color-text-muted); font-size: var(--text-small); }
+.tour-nav { display: flex; justify-content: space-between; gap: 0.5rem; }
+.tour-nav #tour-next { margin-left: auto; }
+.tour-exit { display: block; margin: 0.5rem 0 0 auto; }
+/* Lo señalado no queda bajo la barra superior ni la de pantallas al traerlo a la vista (D-7) */
+.tour-target { scroll-margin: calc(var(--top-bar-height) + 12px) 0 calc(var(--screen-bar-height) + 12px); }
 /* ===== Ventana "Planificar" (032 C-10, C-11, C-29, D-7, D-9): la de "Recetas", con su fila
    "‹ Hoy ›" y los siete días en una columna, también en el pc ===== */
 .planner .picker-title { overflow-wrap: anywhere; }

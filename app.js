@@ -70,11 +70,13 @@ let listState = initialListState();
 // etiquetas y tiempo solo en memoria; el orden, también en el navegador (C-41, D-11).
 // openId: receta del detalle (D-10); listScroll: posición de la lista al abrirla (C-13);
 // rating: puntuación en curso (D-14); deletingId: borrado propio en curso (D-19); counts: contadores
-// de contar_recetas por receta, o null sin cargar o de una copia anterior (032 D-2, D-3)
+// de contar_recetas por receta, o null sin cargar o de una copia anterior (032 D-2, D-3);
+// recipesDone y countsDone: llegó la primera respuesta de cada carga, buena o no (034 C-31, D-9)
 function initialRecipeState(requestId = 0) {
   return {
     items: [], profiles: [], loaded: false, noCopy: false, requestId, ...initialRecipeFilters(),
     openId: null, listScroll: 0, rating: false, deletingId: null, counts: null,
+    recipesDone: false, countsDone: false,
   };
 }
 function initialRecipeFilters(order = storedRecipeOrder(null)) {
@@ -216,7 +218,7 @@ function showScreen(name) {
 
 // Cambia de pantalla sin tocar el calendario (007 RF-2, RF-3, D-7). Configuración no marca ningún
 // botón de la barra ni se recuerda (028 C-2, C-5, D-7)
-function showAppScreen(name) {
+function showAppScreen(name, { remember = true } = {}) {
   if (name === 'recipes' && currentScreen !== 'recipes') resetRecipeFilters(); // 026 C-41, D-11
   currentScreen = name;
   $('screen-app').dataset.screen = name;
@@ -234,7 +236,7 @@ function showAppScreen(name) {
   if (name === 'recipes') renderRecipes();
   if (name === 'meals') refreshMealLinks(); // 030 D-6: cargas de recetas hechas en otra pantalla
   if (name === 'settings') renderSettings();
-  else rememberScreen(name); // 007 RF-46: la "pantalla abierta" (barra, carga o entrada)
+  else if (remember) rememberScreen(name); // 007 RF-46: la "pantalla abierta"; el tour no (034 D-13)
 }
 
 // Recuerda la pantalla en esta pestaña y como la última del navegador (007 D-19).
@@ -529,6 +531,7 @@ function applySession(session, { pageLoad = false } = {}) {
 // CL-13: cierra la confirmación (askConfirm resuelve "no") y el formulario, sin guardar
 function closeDialogs() {
   cancelDrag(); // 025 C-23
+  endTour(); // 034 D-14: primero el tour, sin reponer nada
   closeNews('signout'); // 034 C-23, D-14: sin marcar como vistas
   const confirmDialog = $('confirm-dialog');
   if (confirmDialog.open) confirmDialog.close();
@@ -927,6 +930,9 @@ function loadRecipesFromCopy() {
   recipeState.noCopy = !saved;
   recipeState.counts = copyRecipeCounts(copyState.copy); // 032 C-27: null en una copia anterior
   recipeState.loaded = true;
+  recipeState.recipesDone = true; // 034 C-31: sin red, la copia ya está
+  recipeState.countsDone = true;
+  refreshNewsTour();
   recipeState.tags = keptTags(recipeState.tags, recipeState.items); // C-51
   pickerState.tags = keptTags(pickerState.tags, recipeState.items); // 030: igual en la ventana
   const pickerGone = checkPickerGone(); // 030 C-35, D-18
@@ -1193,11 +1199,13 @@ async function loadRecipes() {
   if ($('planner').open) loadPlanner(); // 032 D-13: primer plano y red recuperada, con el hoy nuevo
   const [recipes, profiles] = await Promise.all([timedQuery(recipesQuery()), timedQuery(profilesQuery())]);
   if (requestId !== recipeState.requestId || !sessionActive || state.copyMode) return;
+  recipeState.recipesDone = true; // 034 C-31: también con error
   const failed = recipes.error ? recipes : profiles.error ? profiles : null;
   if (failed) {
     const text = recipeErrorMessage('load', failed.error, reachable(failed));
     showError(text, 'recipesLoad');
     showPickerNotice('load', text); // 030 C-45, D-8: dentro de la ventana, si está abierta
+    refreshNewsTour();
     return;
   }
   hideError('recipesLoad');
@@ -1226,6 +1234,7 @@ async function loadRecipes() {
   if (gone && !WIDE_RECIPES.matches) window.scrollTo(0, recipeState.listScroll); // C-13
   refreshRecipeTagSuggestions(); // C-20: con las etiquetas usadas ahora
   renderTagSettings(); // 028 C-11, D-8
+  refreshNewsTour(); // 034 C-31
 }
 
 // Contadores de recetas (032 D-2): solo vale la última respuesta; si falla, sin aviso y se quedan
@@ -1234,10 +1243,16 @@ async function loadRecipeCounts() {
   if (!sessionActive || state.copyMode) return;
   const id = ++countsRequestId;
   const result = await timedQuery(recipeCountsQuery());
-  if (id !== countsRequestId || !sessionActive || state.copyMode || result.error) return;
-  const counts = cleanRecipeCounts(result.data);
-  if (!counts) return;
+  if (id !== countsRequestId || !sessionActive || state.copyMode) return;
+  const first = !recipeState.countsDone;
+  recipeState.countsDone = true; // 034 C-31: también con error
+  const counts = result.error ? null : cleanRecipeCounts(result.data);
+  if (!counts) {
+    if (first) refreshNewsTour();
+    return;
+  }
   recipeState.counts = counts;
+  refreshNewsTour();
   renderRecipes();
   refreshOpenRecipeSuggestions(); // 032 C-9, C-22: el desempate por veces, al día
 }
@@ -4110,8 +4125,26 @@ function renderNews() {
     const list = el('ul', 'news-points');
     list.append(...entry.points.map((point) => el('li', '', point)));
     section.append(list);
+    if (entry.tour?.length) {
+      const start = button('btn btn-primary news-tour', 'Enséñamelo', () => startTour(entry));
+      start.dataset.version = entry.version;
+      section.append(start);
+    }
     return section;
   }));
+  refreshNewsTour();
+}
+
+// "Enséñamelo": "Cargando…" hasta la primera carga de recetas y contadores; después, solo si
+// la versión tiene algún paso posible (C-19, C-31, D-9)
+function refreshNewsTour() {
+  const ready = recipeState.recipesDone && recipeState.countsDone;
+  for (const start of $('news-list').querySelectorAll('.news-tour')) {
+    const entry = newsState.shown.find((e) => e.version === start.dataset.version);
+    start.disabled = !ready;
+    start.textContent = ready ? 'Enséñamelo' : 'Cargando…';
+    start.hidden = ready && !tourSteps(entry.tour, tourContext()).length;
+  }
 }
 
 function closeNews(reason = null) {
@@ -4142,6 +4175,241 @@ function setupNews() {
   $('news-close').addEventListener('click', () => closeNews());
   $('news-later').addEventListener('click', () => closeNews());
   $('news').addEventListener('close', onNewsClosed);
+  setupTour();
+}
+
+// ===== Tour de novedades (034) =====
+// Pasos con código (D-18): prepare() abre lo suyo, sin guardar, y da false si no puede;
+// target(), lo señalado, buscado cada vez porque los repintados lo sustituyen (D-8)
+const TOUR_STEPS = {
+  addRecipe: { // C-29, D-19: como "+ Añadir comida", sin tipo; sin red, "Guardar" desactivado
+    prepare() {
+      showAppScreen('meals', { remember: false }); // C-16, D-13
+      openForm();
+      tourState.opened.form = true;
+      $('meal-dialog').scrollTop = 0;
+      return true;
+    },
+    target: () => (formState.open ? formState.dish1?.recipesButton : null),
+  },
+  news: {
+    prepare() {
+      openUserMenu();
+      tourState.opened.menu = true;
+      return true;
+    },
+    target: () => ($('user-menu').open ? $('user-menu-news') : null),
+  },
+};
+const TOUR_BUILT = new Set(Object.keys(TOUR_STEPS));
+const TOUR_SPOT_MARGIN = 4; // px de hueco alrededor de lo señalado (D-6)
+const TOUR_BLOCKED_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End']);
+
+// steps: ids de los pasos que quedan (C-10); index: el actual; opened: lo que abrió el tour;
+// token: sube en cada preparación, para descartar una anterior; retried: el paso ya se preparó
+// otra vez porque lo señalado desapareció (D-8); scrolled: ya se trajo a la vista (D-7)
+function initialTourState() {
+  return {
+    active: false, steps: [], index: 0, opened: {}, token: 0, preparing: false,
+    retried: false, scrolled: false, frame: null, target: null,
+  };
+}
+let tourState = initialTourState();
+
+function tourContext() {
+  return {
+    built: TOUR_BUILT,
+    hasMealDate: tourMealDates(recipeState.counts, recipeState.items, getToday()).length > 0,
+    hasRecipes: recipeState.items.length > 0,
+    hasCounts: recipeState.counts !== null,
+  };
+}
+
+// "Enséñamelo": cierra la ventana sin marcar y empieza en el primer paso posible (C-10, D-14)
+function startTour(entry) {
+  const steps = tourSteps(entry.tour, tourContext());
+  if (!steps.length || tourState.active) return;
+  closeNews('tour');
+  tourState = { ...initialTourState(), active: true, steps };
+  $('tour').showModal();
+  tourState.frame = requestAnimationFrame(tourFrame);
+  goToTourStep(0);
+}
+
+// Cierra lo que abrió el tour, sin guardar: el formulario como closeDialogs (D-12) y el menú
+function closeTourOpened() {
+  const { opened } = tourState;
+  if (opened.form && $('meal-dialog').open) {
+    formState.open = false;
+    announceForm();
+    $('meal-dialog').close();
+  }
+  if (opened.menu) closeUserMenu();
+  tourState.opened = {};
+}
+
+// Va al paso index: antes quita los que ya no son posibles (nunca añade) y prepara el suyo; si
+// no puede, sigue con el siguiente, y sin ninguno, termina (C-10, C-14, C-19, C-21, D-8, D-9)
+async function goToTourStep(index, { retry = false } = {}) {
+  const wanted = tourState.steps[index];
+  tourState.steps = tourSteps(tourState.steps, tourContext());
+  let at = tourState.steps.indexOf(wanted);
+  if (at === -1) at = Math.min(index, tourState.steps.length - 1);
+  if (at === -1) return endTour();
+  const token = ++tourState.token;
+  tourState.index = at;
+  tourState.preparing = true;
+  tourState.retried = retry;
+  tourState.scrolled = false;
+  setTourTarget(null);
+  closeTourOpened();
+  const ok = await TOUR_STEPS[tourState.steps[at]].prepare();
+  if (token !== tourState.token || !tourState.active) return;
+  if (!ok) {
+    tourState.steps.splice(at, 1);
+    return goToTourStep(at);
+  }
+  raiseTour(true);
+  renderTourBubble();
+  tourState.preparing = false;
+  $('tour-next').focus(); // C-33
+}
+
+// El tour, siempre el último modal de la capa superior, encima de lo que abre el paso (D-5).
+// El orden de la capa superior no se puede leer: si lo de encima del centro del bocadillo no
+// es del tour, otro modal lo tapa. force: tras preparar un paso, siempre
+function raiseTour(force = false) {
+  const tour = $('tour');
+  if (!force) {
+    const box = $('tour-bubble').getBoundingClientRect();
+    const top = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+    if (!top || tour.contains(top)) return;
+  }
+  const focused = tour.contains(document.activeElement) ? document.activeElement : $('tour-next');
+  tour.close();
+  tour.showModal();
+  focused.focus();
+}
+
+// Texto, "n de m" y botones del paso (C-11, C-33)
+function renderTourBubble() {
+  const counter = tourCounter(tourState.steps, tourState.index);
+  $('tour-text').textContent = TOUR_TEXTS[tourState.steps[tourState.index]];
+  $('tour-count').textContent = counter.text;
+  $('tour-prev').hidden = counter.first;
+  $('tour-next').textContent = counter.last ? 'Terminar' : 'Siguiente ›';
+}
+
+function nextTourStep() {
+  if (!tourState.active || tourState.preparing) return;
+  if (tourState.index >= tourState.steps.length - 1) return endTour();
+  goToTourStep(tourState.index + 1);
+}
+
+function prevTourStep() {
+  if (!tourState.active || tourState.preparing || tourState.index === 0) return;
+  goToTourStep(tourState.index - 1);
+}
+
+// "Terminar", "Salir", Esc o sin pasos: cierra lo que abrió el tour, sin guardar (C-15, D-14)
+function endTour() {
+  if (!tourState.active) return;
+  cancelAnimationFrame(tourState.frame);
+  setTourTarget(null);
+  closeTourOpened();
+  tourState = initialTourState();
+  if ($('tour').open) $('tour').close();
+}
+
+// Marca lo señalado, para su scroll-margin (D-7)
+function setTourTarget(node) {
+  if (tourState.target === node) return;
+  tourState.target?.classList.remove('tour-target');
+  node?.classList.add('tour-target');
+  tourState.target = node;
+}
+
+// Cada fotograma: hueco y bocadillo sobre lo señalado; si ha desaparecido, el paso se prepara
+// otra vez, y si sigue sin estar, el siguiente (C-21, C-22, D-5, D-7, D-8)
+function tourFrame() {
+  if (!tourState.active) return;
+  tourState.frame = requestAnimationFrame(tourFrame);
+  if (tourState.preparing) return;
+  const node = TOUR_STEPS[tourState.steps[tourState.index]].target();
+  if (!node || !node.isConnected || !node.getClientRects().length) {
+    if (!tourState.retried) goToTourStep(tourState.index, { retry: true });
+    else {
+      tourState.steps.splice(tourState.index, 1);
+      goToTourStep(tourState.index);
+    }
+    return;
+  }
+  raiseTour();
+  setTourTarget(node);
+  if (!tourState.scrolled) {
+    tourState.scrolled = true;
+    node.scrollIntoView({ block: 'nearest' });
+  }
+  placeTour(node.getBoundingClientRect());
+}
+
+// Hueco con su margen y bocadillo junto a él, dentro de la pantalla (C-25, D-6, D-7)
+function placeTour(rect) {
+  const m = TOUR_SPOT_MARGIN;
+  const target = { top: rect.top - m, left: rect.left - m, width: rect.width + 2 * m, height: rect.height + 2 * m };
+  const spot = $('tour-spot').style;
+  spot.top = `${target.top}px`;
+  spot.left = `${target.left}px`;
+  spot.width = `${target.width}px`;
+  spot.height = `${target.height}px`;
+  const bubble = $('tour-bubble');
+  const viewport = { width: document.documentElement.clientWidth, height: window.innerHeight };
+  const pos = bubblePosition(target, { width: bubble.offsetWidth, height: bubble.offsetHeight }, viewport);
+  bubble.style.top = `${pos.top}px`;
+  bubble.style.left = `${pos.left}px`;
+}
+
+// Teclas (C-13, D-5, D-16): en captura y canceladas, así Esc no llega como "close request" al
+// modal de debajo; las que desplazan la página, bloqueadas (C-12)
+function onTourKeydown(event) {
+  if (!tourState.active) return;
+  const action = tourKeyAction(event.key);
+  if (action) {
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    if (action === 'exit') endTour();
+    else if (action === 'next') nextTourStep();
+    else prevTourStep();
+  } else if (TOUR_BLOCKED_KEYS.has(event.key)) {
+    event.preventDefault();
+  } else if (event.key === 'Tab') {
+    cycleTourFocus(event);
+  }
+}
+
+// El tabulador da la vuelta dentro del bocadillo, sin salir a la barra del navegador (C-13)
+function cycleTourFocus(event) {
+  const buttons = [...$('tour-bubble').querySelectorAll('button')].filter((b) => !b.hidden);
+  const at = buttons.indexOf(document.activeElement);
+  const next = event.shiftKey ? (at <= 0 ? buttons.length - 1 : at - 1) : (at + 1) % buttons.length;
+  event.preventDefault();
+  buttons[next].focus();
+}
+
+// Rueda o dedo fuera del bocadillo: la página no se mueve (C-12, D-6)
+function blockTourScroll(event) {
+  if (!$('tour-bubble').contains(event.target)) event.preventDefault();
+}
+
+function setupTour() {
+  const tour = $('tour');
+  $('tour-next').addEventListener('click', nextTourStep);
+  $('tour-prev').addEventListener('click', prevTourStep);
+  $('tour-exit').addEventListener('click', endTour);
+  tour.addEventListener('cancel', (event) => event.preventDefault()); // D-5: respaldo de Esc
+  tour.addEventListener('wheel', blockTourScroll, { passive: false });
+  tour.addEventListener('touchmove', blockTourScroll, { passive: false });
+  document.addEventListener('keydown', onTourKeydown, { capture: true });
 }
 
 // ===== Buscador (023) =====

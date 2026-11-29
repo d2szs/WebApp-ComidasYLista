@@ -463,6 +463,23 @@
     </div>
   </dialog>
 
+  <!-- Tour de novedades (034 C-11, C-33, D-5, D-6, D-22): oscurecido con el hueco sobre lo
+       señalado y el bocadillo; siempre el último de la capa superior -->
+  <dialog id="tour" class="tour" aria-label="Tour de novedades">
+    <div id="tour-spot" class="tour-spot"></div>
+    <div id="tour-bubble" class="tour-bubble">
+      <div class="tour-live" aria-live="polite">
+        <p id="tour-text" class="tour-text"></p>
+        <p id="tour-count" class="tour-count"></p>
+      </div>
+      <div class="tour-nav">
+        <button type="button" id="tour-prev" class="btn">‹ Anterior</button>
+        <button type="button" id="tour-next" class="btn btn-primary">Siguiente ›</button>
+      </div>
+      <button type="button" id="tour-exit" class="btn-text tour-exit">Salir</button>
+    </div>
+  </dialog>
+
   <!-- Formulario de artículo (007 RF-14, RF-27); "Borrar" solo en "Editar artículo" (RF-43) -->
   <dialog id="article-dialog" class="dialog">
     <form id="article-form" novalidate>
