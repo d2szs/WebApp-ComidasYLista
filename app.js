@@ -3676,12 +3676,13 @@ function goToToday() {
   loadData();
 }
 
-function openDay(date, openType = null) {
+// Devuelve la carga del día; load: false si ese día ya estaba en el periodo cargado (034 D-10)
+function openDay(date, openType = null, { load = true } = {}) {
   state.view = 'day';
   state.refDate = date;
   state.openType = openType;
   render();
-  loadData();
+  return load ? loadData() : Promise.resolve();
 }
 
 // Día de referencia y botón del título del destino del panel: el calendario o la ventana
@@ -4192,6 +4193,31 @@ const TOUR_STEPS = {
     },
     target: () => (formState.open ? formState.dish1?.recipesButton : null),
   },
+  viewRecipe: { // C-17, D-10: las fechas de los contadores, la más cercana a hoy primero
+    async prepare() {
+      const token = tourState.token;
+      showAppScreen('meals', { remember: false }); // C-16, D-13
+      for (const date of tourMealDates(recipeState.counts, recipeState.items, getToday())) {
+        const day = fromISODate(date);
+        const { from, to } = currentRange();
+        await openDay(day, null, { load: !(day >= from && day <= to) }); // sin red, de la copia
+        if (token !== tourState.token || !tourState.active) return false;
+        const type = MEAL_TYPES.find((t) => mealAt(day, t.id)?.platos?.some((d) => linkedRecipe(d, recipeState.items)));
+        if (type) {
+          state.openType = type.id; // vista Día con ese tipo desplegado
+          render();
+          tourState.mealType = type.id;
+          return true;
+        }
+      }
+      return false;
+    },
+    // El "Ver receta" de su primer plato con receta (C-17)
+    target() {
+      const block = $('calendar').querySelector(`.day .block.type-${tourState.mealType}`);
+      return [...(block?.querySelectorAll('.dish-save-recipe') || [])].find((b) => b.textContent === 'Ver receta') || null;
+    },
+  },
   news: {
     prepare() {
       openUserMenu();
@@ -4208,11 +4234,12 @@ const TOUR_BLOCKED_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown',
 // steps: ids de los pasos que quedan (C-10); index: el actual; opened: lo que abrió el tour;
 // token: sube en cada preparación, para descartar una anterior; retried: el paso ya se preparó
 // otra vez porque lo señalado desapareció (D-8); scrolled: ya se trajo a la vista (D-7)
-// snapshot: cómo estaba la app al empezar y qué versiones enseñaba la ventana (D-12)
+// snapshot: cómo estaba la app al empezar y qué versiones enseñaba la ventana (D-12);
+// mealType: tipo de la comida desplegada en el paso 2 (D-10)
 function initialTourState() {
   return {
     active: false, steps: [], index: 0, opened: {}, token: 0, preparing: false,
-    retried: false, scrolled: false, frame: null, target: null, snapshot: null,
+    retried: false, scrolled: false, frame: null, target: null, snapshot: null, mealType: null,
   };
 }
 let tourState = initialTourState();
