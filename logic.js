@@ -2552,6 +2552,66 @@ function newsTitle(entry, today) {
   return `Versión ${entry.version} · ${shortDate(entry.date, today)}`;
 }
 
+// Pasos posibles del tour, en su orden: solo quita, nunca añade (C-10, C-19, D-9). ctx.built
+// son los pasos que ya tienen código (D-18).
+function tourSteps(ids, { built, hasMealDate, hasRecipes, hasCounts }) {
+  const possible = {
+    addRecipe: true,
+    viewRecipe: hasMealDate,
+    plan: hasRecipes,
+    made: hasRecipes && hasCounts,
+    order: hasRecipes,
+    news: true,
+  };
+  return ids.filter((id) => built.has(id) && possible[id] === true);
+}
+
+// "2 de 6", y si es el primer o el último paso (C-10, C-11)
+function tourCounter(steps, index) {
+  return { text: `${index + 1} de ${steps.length}`, first: index === 0, last: index === steps.length - 1 };
+}
+
+const TOUR_MAX_MEAL_DATES = 5;
+
+// Fechas de comidas con una receta que existe (última y próxima de sus contadores), de la más
+// cercana a hoy a la más lejana; a igual distancia, la de después; como mucho 5 (C-17, D-10)
+function tourMealDates(counts, recipes, today) {
+  if (!counts) return [];
+  const todayISO = toISODate(today);
+  const dates = new Set();
+  for (const recipe of recipes) {
+    const info = counts.get(recipe.id);
+    if (info?.ultima) dates.add(info.ultima);
+    if (info?.proxima) dates.add(info.proxima);
+  }
+  const distance = (date) => Math.round((fromISODate(date) - fromISODate(todayISO)) / 86400000);
+  return [...dates]
+    .sort((a, b) => Math.abs(distance(a)) - Math.abs(distance(b)) || distance(b) - distance(a))
+    .slice(0, TOUR_MAX_MEAL_DATES);
+}
+
+const BUBBLE_MARGIN = 12; // px hasta el borde de la pantalla y hasta lo señalado (C-25)
+
+// Sitio del bocadillo: debajo de lo señalado si cabe, si no encima, si no en el lado con más
+// sitio pegado al borde; siempre dentro del ancho (C-25, D-7). Todo en px de la ventana.
+function bubblePosition(target, bubble, viewport) {
+  const m = BUBBLE_MARGIN;
+  const bottom = target.top + target.height;
+  let top;
+  if (bottom + m + bubble.height <= viewport.height - m) top = bottom + m;
+  else if (target.top - m - bubble.height >= m) top = target.top - m - bubble.height;
+  else if (target.top >= viewport.height - bottom) top = m;
+  else top = viewport.height - m - bubble.height;
+  const center = target.left + target.width / 2 - bubble.width / 2;
+  const left = Math.max(m, Math.min(center, viewport.width - m - bubble.width));
+  return { top: Math.max(m, top), left };
+}
+
+// Teclas del tour: Esc sale, flechas pasan (C-13, D-16)
+function tourKeyAction(key) {
+  return { Escape: 'exit', ArrowRight: 'next', ArrowLeft: 'prev' }[key] || null;
+}
+
 if (typeof module !== 'undefined') {
   module.exports = {
     MEAL_TYPES, UNITS, UNIT_PLURALS, INGREDIENT_UNITS, ARTICLE_UNITS,
@@ -2618,5 +2678,6 @@ if (typeof module !== 'undefined') {
     MONTH_SHORT, MONTH_NAMES, shortDate, madeInfo, madeText, cleanRecipeCounts, copyRecipeCounts,
     plannerSlots, plannedText,
     NEWS, TOUR_TEXTS, compareVersions, newsDesignKey, newsOnEntry, newsMarkOnClose, newsTitle,
+    tourSteps, tourCounter, tourMealDates, bubblePosition, tourKeyAction,
   };
 }
