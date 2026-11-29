@@ -4369,9 +4369,10 @@ function raiseTour(force = false) {
   focused.focus();
 }
 
-// Texto, "n de m" y botones del paso (C-11, C-33)
+// Sitio, texto, "n de m" y botones del paso (C-11, C-33, C-34)
 function renderTourBubble() {
   const counter = tourCounter(tourState.steps, tourState.index);
+  $('tour-place').textContent = TOUR_PLACES[tourState.steps[tourState.index]];
   $('tour-text').textContent = TOUR_TEXTS[tourState.steps[tourState.index]];
   $('tour-count').textContent = counter.text;
   $('tour-prev').hidden = counter.first;

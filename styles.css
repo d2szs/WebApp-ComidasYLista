@@ -822,6 +822,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--color-prima
   box-shadow: 0 10px 30px rgba(0, 0, 0, 0.3);
   overflow-wrap: anywhere;
 }
+.tour-place { margin: 0 0 0.35rem; font-size: var(--text-small); font-weight: 700; color: var(--color-primary); } /* C-34 */
 .tour-text { margin: 0 0 0.5rem; }
 .tour-count { margin: 0 0 0.75rem; color: var(--color-text-muted); font-size: var(--text-small); }
 .tour-nav { display: flex; justify-content: space-between; gap: 0.5rem; }
