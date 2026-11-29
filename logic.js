@@ -2491,7 +2491,7 @@ function plannedText(name, type, isoDate, today) {
 const NEWS = [
   {
     version: '6.2.4',
-    date: '2026-11-30',
+    date: '2026-11-29',
     points: [
       'Al añadir una comida, «Recetas», junto al nombre del plato, abre vuestras recetas para elegir una.',
       'En el detalle de una comida, «Ver receta» abre la receta de ese plato.',
