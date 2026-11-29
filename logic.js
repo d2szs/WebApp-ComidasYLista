@@ -2503,14 +2503,24 @@ const NEWS = [
   },
 ];
 
-// Texto del bocadillo de cada paso del tour (C-9)
+// Sitio de cada paso, en la línea de encima del texto (034 C-34, D-23)
+const TOUR_PLACES = {
+  addRecipe: 'Comidas › Añadir comida',
+  viewRecipe: 'Comidas › Detalle de la comida',
+  plan: 'Recetas › Receta',
+  made: 'Recetas › Receta',
+  order: 'Recetas › Lista',
+  news: 'Menú del usuario',
+};
+
+// Texto del bocadillo de cada paso del tour, que empieza por el sitio (C-9, C-34)
 const TOUR_TEXTS = {
-  addRecipe: 'Pulsa «Recetas» para elegir una receta para este plato.',
-  viewRecipe: '«Ver receta» abre la receta de este plato.',
-  plan: '«Planificar» pone esta receta en un día de la semana.',
-  made: 'Aquí ves cuántas veces se ha hecho y cuándo.',
-  order: 'Ordena por «Más hechas» o por las que hace más tiempo que no se hacen.',
-  news: 'Aquí vuelves a ver las novedades y su tour.',
+  addRecipe: 'En Comidas, al añadir una comida, pulsa «Recetas» para elegir una receta para este plato.',
+  viewRecipe: 'En Comidas, en el detalle de una comida, «Ver receta» abre la receta de ese plato.',
+  plan: 'En Recetas, dentro de una receta, «Planificar» la pone en un día de la semana.',
+  made: 'En Recetas, dentro de una receta, aquí ves cuántas veces se ha hecho y cuándo.',
+  order: 'En Recetas, en la lista, ordena por «Más hechas» o por las que hace más tiempo que no se hacen.',
+  news: 'En tu menú (el círculo de arriba), aquí vuelves a ver las novedades y su tour.',
 };
 
 const isVersion = (value) => typeof value === 'string' && /^\d+(\.\d+)*$/.test(value);
@@ -2677,7 +2687,7 @@ if (typeof module !== 'undefined') {
     scaledAmount,
     MONTH_SHORT, MONTH_NAMES, shortDate, madeInfo, madeText, cleanRecipeCounts, copyRecipeCounts,
     plannerSlots, plannedText,
-    NEWS, TOUR_TEXTS, compareVersions, newsDesignKey, newsOnEntry, newsMarkOnClose, newsTitle,
+    NEWS, TOUR_PLACES, TOUR_TEXTS, compareVersions, newsDesignKey, newsOnEntry, newsMarkOnClose, newsTitle,
     tourSteps, tourCounter, tourMealDates, bubblePosition, tourKeyAction,
   };
 }
