@@ -284,7 +284,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--color-prima
   cursor: pointer;
 }
 .user-menu-item:hover, .user-menu-item:focus-visible { background: var(--color-bg); }
-#user-menu-settings { border-radius: 0; } /* 028 C-1: en medio, sin esquinas redondeadas */
+#user-menu-news, #user-menu-settings { border-radius: 0; } /* 028 C-1, 034: en medio, sin esquinas redondeadas */
 
 /* Móvil: logo y nombre de la pantalla; pc: logo, y el nombre solo para el lector de pantalla (D-7) */
 @media (max-width: 767.98px) {
@@ -764,6 +764,27 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--color-prima
     box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
   }
   .recipe-picker::backdrop { background: rgba(0, 0, 0, 0.4); }
+}
+/* ===== Ventana "Novedades" (034 C-1, C-25): la de "Recetas"; en el pc, del alto de su
+   contenido. "Ahora no", siempre a la vista abajo; los textos largos se desplazan por dentro ===== */
+.news { display: none; flex-direction: column; }
+.news[open] { display: flex; }
+.news-list { flex: 1; overflow-wrap: anywhere; }
+.news-version + .news-version { margin-top: calc(var(--space) * 1.25); padding-top: var(--space); border-top: 1px solid var(--color-border); }
+.news-version-title { margin: 0 0 0.4rem; font-size: var(--text-normal); }
+.news-points { margin: 0 0 0.6rem; padding-left: 1.25rem; }
+.news-points li + li { margin-top: 0.35rem; }
+.news-foot {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  justify-content: flex-end;
+  padding: 0.6rem var(--space);
+  border-top: 1px solid var(--color-border);
+  background: var(--color-bg);
+}
+@media (min-width: 600px) {
+  .news { height: fit-content; max-height: calc(100dvh - 2rem); }
 }
 /* ===== Ventana "Planificar" (032 C-10, C-11, C-29, D-7, D-9): la de "Recetas", con su fila
    "‹ Hoy ›" y los siete días en una columna, también en el pc ===== */

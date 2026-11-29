@@ -180,6 +180,8 @@ let authLink = readAuthLink(location.hash, location.search);
 const PENDING_KEY = 'pending-recovery';
 const SIDEBAR_KEY = 'sidebar'; // 'collapsed' o 'expanded' (008 RF-11)
 const SCREEN_KEY = 'screen'; // 'meals', 'list' o 'recipes', en la pestaña y en el navegador (007 D-19; 026 C-3)
+// 034 D-3: "navegador con la app" se lee al cargar, antes de que applySession guarde la pantalla
+const HAD_APP = readStoredScreen('localStorage') !== null;
 const RECIPE_ORDER_KEY = 'recipe-order'; // orden elegido de la lista de recetas (026 D-11)
 const SCREEN_TITLES = { meals: 'Comidas', list: 'Compra', recipes: 'Recetas', settings: 'Configuración' }; // 026 C-2; 028 C-2
 
@@ -488,6 +490,7 @@ function applySession(session, { pageLoad = false } = {}) {
     loadListWithQueue(); // 007 RF-44: la lista se carga aunque se vea Comidas; 012 RF-9, RF-15, CL-5
     loadRecipes(); // 026 D-8: también aunque se vea otra pantalla
     scheduleCopySave(); // 011 RF-1
+    showNewsOnEntry(); // 034 C-1, D-4: sin esperar a las cargas
   } else if (!session) {
     sessionActive = false;
     currentUserId = null;
@@ -526,6 +529,7 @@ function applySession(session, { pageLoad = false } = {}) {
 // CL-13: cierra la confirmación (askConfirm resuelve "no") y el formulario, sin guardar
 function closeDialogs() {
   cancelDrag(); // 025 C-23
+  closeNews('signout'); // 034 C-23, D-14: sin marcar como vistas
   const confirmDialog = $('confirm-dialog');
   if (confirmDialog.open) confirmDialog.close();
   closeRecipePicker(); // 030 C-39, D-16: antes que el formulario
@@ -4052,6 +4056,94 @@ function logOutFromMenu() {
   logOut();
 }
 
+// ===== Novedades (034) =====
+// Versiones que enseña la ventana abierta y por qué se cierra: 'tour' y 'signout' no marcan
+// nada; null ("Ahora no", ✕, Esc) marca en el diseño del momento (C-6, C-8, C-23, D-14)
+const newsState = { shown: [], closeReason: null };
+const PC_DESIGN = window.matchMedia('(min-width: 768px)');
+
+// Marca de un diseño, o null si no hay o el almacenamiento está bloqueado (C-26)
+function readNewsMark(isPc) {
+  try {
+    return localStorage.getItem(newsDesignKey(isPc));
+  } catch {
+    return null;
+  }
+}
+
+function writeNewsMark(isPc, version) {
+  try {
+    localStorage.setItem(newsDesignKey(isPc), version);
+  } catch {
+    // Sin localStorage, lo visto no se recuerda (C-26)
+  }
+}
+
+// Al entrar con sesión: las versiones no vistas en este diseño; en un navegador nuevo, nada y
+// quedan vistas (C-1, C-2, C-28, D-3, D-4)
+function showNewsOnEntry() {
+  const isPc = PC_DESIGN.matches;
+  const { show, markSeen } = newsOnEntry({
+    versions: NEWS, seen: readNewsMark(isPc), otherSeen: readNewsMark(!isPc), hadApp: HAD_APP,
+  });
+  if (markSeen) writeNewsMark(isPc, markSeen);
+  if (show.length) openNews(show);
+}
+
+// Abre la ventana con esas versiones; si ya está abierta, nada
+function openNews(versions) {
+  const dialog = $('news');
+  if (dialog.open) return;
+  newsState.shown = versions;
+  newsState.closeReason = null;
+  renderNews();
+  dialog.showModal();
+  dialog.scrollTop = 0;
+}
+
+// Versiones de la ventana, la más nueva arriba, con sus puntos como texto (C-1, C-9)
+function renderNews() {
+  const today = getToday();
+  $('news-list').replaceChildren(...newsState.shown.map((entry) => {
+    const section = el('section', 'news-version');
+    section.append(el('h3', 'news-version-title', newsTitle(entry, today)));
+    const list = el('ul', 'news-points');
+    list.append(...entry.points.map((point) => el('li', '', point)));
+    section.append(list);
+    return section;
+  }));
+}
+
+function closeNews(reason = null) {
+  const dialog = $('news');
+  if (!dialog.open) return;
+  newsState.closeReason = reason;
+  dialog.close();
+}
+
+// Al cerrarse: si no es por el tour ni por la sesión, quedan vistas en el diseño de ahora (C-6, C-8)
+function onNewsClosed() {
+  const reason = newsState.closeReason;
+  newsState.closeReason = null;
+  if (reason) return;
+  const isPc = PC_DESIGN.matches;
+  const mark = newsMarkOnClose(newsState.shown, readNewsMark(isPc));
+  if (mark) writeNewsMark(isPc, mark);
+}
+
+// Menú → "Novedades": todas las versiones, vistas o no (C-3)
+function openNewsFromMenu() {
+  closeUserMenu();
+  openNews(NEWS);
+}
+
+function setupNews() {
+  $('user-menu-news').addEventListener('click', openNewsFromMenu);
+  $('news-close').addEventListener('click', () => closeNews());
+  $('news-later').addEventListener('click', () => closeNews());
+  $('news').addEventListener('close', onNewsClosed);
+}
+
 // ===== Buscador (023) =====
 // Búsqueda guardada, solo en memoria: se pierde al recargar y se borra al cerrar sesión
 // (C-4, C-5, D-9)
@@ -5693,6 +5785,7 @@ function bindEvents() {
   $('user-menu').addEventListener('close', () => $('user-button').setAttribute('aria-expanded', 'false'));
   $('user-menu-logout').addEventListener('click', logOutFromMenu);
   $('user-menu-settings').addEventListener('click', openSettingsFromMenu); // 028 C-1, C-2
+  setupNews(); // 034
   $('settings-tags-button').addEventListener('click', () => showSettingsView('tags')); // 028 C-3
   $('settings-back').addEventListener('click', () => showSettingsView('index'));
   $('search-button').addEventListener('click', openSearch); // 023 C-2

@@ -102,6 +102,8 @@
     <!-- Menú del usuario (008 RF-5 a RF-8) -->
     <dialog id="user-menu" class="user-menu" aria-label="Menú del usuario">
       <p id="user-menu-email" class="user-menu-email" tabindex="-1" autofocus></p>
+      <!-- 034 C-3: también sin red -->
+      <button type="button" id="user-menu-news" class="user-menu-item">Novedades</button>
       <!-- 028 C-1: también sin red -->
       <button type="button" id="user-menu-settings" class="user-menu-item">Configuración</button>
       <button type="button" id="user-menu-logout" class="user-menu-item">Cerrar sesión</button>
@@ -445,6 +447,19 @@
       <p id="planner-loading" class="list-loading" hidden>Cargando…</p>
       <p id="planner-error" class="error-message picker-notice planner-error" role="alert" hidden></p>
       <div id="planner-days" class="planner-days"></div>
+    </div>
+  </dialog>
+
+  <!-- Ventana "Novedades" (034 C-1 a C-8, D-14): con el estilo de la ventana "Recetas"; las
+       versiones, la más nueva arriba, con sus puntos y "Enséñamelo" si tienen tour -->
+  <dialog id="news" class="recipe-picker news" aria-labelledby="news-title">
+    <div class="picker-head">
+      <h2 id="news-title" class="picker-title">Novedades</h2>
+      <button type="button" id="news-close" class="search-close" aria-label="Cerrar la ventana Novedades">✕</button>
+    </div>
+    <div id="news-list" class="picker-body news-list"></div>
+    <div class="news-foot">
+      <button type="button" id="news-later" class="btn">Ahora no</button>
     </div>
   </dialog>
 
