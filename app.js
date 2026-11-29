@@ -4273,7 +4273,8 @@ const TOUR_BLOCKED_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown',
 
 // steps: ids de los pasos que quedan (C-10); index: el actual; opened: lo que abrió el tour;
 // token: sube en cada preparación, para descartar una anterior; retried: el paso ya se preparó
-// otra vez porque lo señalado desapareció (D-8); scrolled: ya se trajo a la vista (D-7)
+// otra vez porque lo señalado desapareció y aún no ha vuelto a salir (D-8); scrolled: ya se
+// trajo a la vista (D-7)
 // snapshot: cómo estaba la app al empezar y qué versiones enseñaba la ventana (D-12);
 // mealType: tipo de la comida desplegada en el paso 2 (D-10); recipeId: receta que abrió (D-11)
 function initialTourState() {
@@ -4479,6 +4480,7 @@ function tourFrame() {
     }
     return;
   }
+  tourState.retried = false; // ha salido: si vuelve a desaparecer, se prepara otra vez (C-21)
   raiseTour();
   setTourTarget(node);
   if (!tourState.scrolled) {
