@@ -811,7 +811,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--color-prima
 }
 .tour-bubble {
   position: absolute;
-  width: min(22rem, calc(100vw - 24px));
+  width: min(22rem, calc(100% - 24px)); /* 100%: sin la barra de desplazamiento, que 100vw sí cuenta */
   max-height: calc(100dvh - 24px);
   overflow-y: auto;
   overscroll-behavior: contain;

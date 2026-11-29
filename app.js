@@ -531,7 +531,7 @@ function applySession(session, { pageLoad = false } = {}) {
 // CL-13: cierra la confirmación (askConfirm resuelve "no") y el formulario, sin guardar
 function closeDialogs() {
   cancelDrag(); // 025 C-23
-  endTour(); // 034 D-14: primero el tour, sin reponer nada
+  endTour({ restore: false }); // 034 D-14: primero el tour, sin reponer nada
   closeNews('signout'); // 034 C-23, D-14: sin marcar como vistas
   const confirmDialog = $('confirm-dialog');
   if (confirmDialog.open) confirmDialog.close();
@@ -4208,10 +4208,11 @@ const TOUR_BLOCKED_KEYS = new Set(['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown',
 // steps: ids de los pasos que quedan (C-10); index: el actual; opened: lo que abrió el tour;
 // token: sube en cada preparación, para descartar una anterior; retried: el paso ya se preparó
 // otra vez porque lo señalado desapareció (D-8); scrolled: ya se trajo a la vista (D-7)
+// snapshot: cómo estaba la app al empezar y qué versiones enseñaba la ventana (D-12)
 function initialTourState() {
   return {
     active: false, steps: [], index: 0, opened: {}, token: 0, preparing: false,
-    retried: false, scrolled: false, frame: null, target: null,
+    retried: false, scrolled: false, frame: null, target: null, snapshot: null,
   };
 }
 let tourState = initialTourState();
@@ -4229,23 +4230,30 @@ function tourContext() {
 function startTour(entry) {
   const steps = tourSteps(entry.tour, tourContext());
   if (!steps.length || tourState.active) return;
+  const snapshot = takeTourSnapshot(entry); // antes de cerrar la ventana: sus versiones (C-15)
   closeNews('tour');
-  tourState = { ...initialTourState(), active: true, steps };
+  tourState = { ...initialTourState(), active: true, steps, snapshot };
   $('tour').showModal();
   tourState.frame = requestAnimationFrame(tourFrame);
   goToTourStep(0);
 }
 
-// Cierra lo que abrió el tour, sin guardar: el formulario como closeDialogs (D-12) y el menú
+// Cierra lo que abrió el tour, sin guardar: el formulario como closeDialogs (D-12) y el menú.
+// Devuelve una promesa que acaba con el evento close del formulario (llega después): si el
+// paso lo abre otra vez antes, onFormClosed lo daría por cerrado y lo señalado desaparecería
 function closeTourOpened() {
   const { opened } = tourState;
-  if (opened.form && $('meal-dialog').open) {
+  let closed = Promise.resolve();
+  const dialog = $('meal-dialog');
+  if (opened.form && dialog.open) {
+    closed = new Promise((resolve) => dialog.addEventListener('close', resolve, { once: true }));
     formState.open = false;
     announceForm();
-    $('meal-dialog').close();
+    dialog.close();
   }
   if (opened.menu) closeUserMenu();
   tourState.opened = {};
+  return closed;
 }
 
 // Va al paso index: antes quita los que ya no son posibles (nunca añade) y prepara el suyo; si
@@ -4262,7 +4270,8 @@ async function goToTourStep(index, { retry = false } = {}) {
   tourState.retried = retry;
   tourState.scrolled = false;
   setTourTarget(null);
-  closeTourOpened();
+  await closeTourOpened();
+  if (token !== tourState.token || !tourState.active) return;
   const ok = await TOUR_STEPS[tourState.steps[at]].prepare();
   if (token !== tourState.token || !tourState.active) return;
   if (!ok) {
@@ -4311,14 +4320,72 @@ function prevTourStep() {
   goToTourStep(tourState.index - 1);
 }
 
-// "Terminar", "Salir", Esc o sin pasos: cierra lo que abrió el tour, sin guardar (C-15, D-14)
-function endTour() {
+// "Terminar", "Salir", Esc o sin pasos: cierra lo que abrió el tour, sin guardar, vuelve a donde
+// estaba y abre otra vez la ventana (C-15, C-21). restore: false al cerrarse la sesión (C-23, D-14)
+function endTour({ restore = true } = {}) {
   if (!tourState.active) return;
   cancelAnimationFrame(tourState.frame);
   setTourTarget(null);
   closeTourOpened();
+  const { snapshot } = tourState;
   tourState = initialTourState();
   if ($('tour').open) $('tour').close();
+  if (!restore) return;
+  restoreTourSnapshot(snapshot);
+  openNews(snapshot.news);
+  // El foco, en el "Enséñamelo" de esa versión, de donde salió el tour
+  $('news-list').querySelector(`.news-tour[data-version="${CSS.escape(snapshot.version)}"]`)?.focus();
+}
+
+// Periodo del calendario, para saber si hay que volver a cargarlo (D-12)
+function periodKey() {
+  const { from, to } = currentRange();
+  return `${from.getTime()}-${to.getTime()}`;
+}
+
+// Foto del estado al empezar (C-15, D-12): pantalla, calendario, filtros y receta de Recetas,
+// Guardados y desplazamiento; el foco vuelve a "Enséñamelo" al abrirse otra vez la ventana
+function takeTourSnapshot(entry) {
+  const { openId, listScroll, text, tags, tagsOpen, maxTime, order } = recipeState;
+  return {
+    screen: currentScreen, settingsView,
+    view: state.view, refDate: state.refDate, openType: state.openType,
+    recipes: { openId, listScroll, text, tags: [...tags], tagsOpen, maxTime, order },
+    savedOpen: listState.savedOpen, scrollY: window.scrollY,
+    news: newsState.shown, version: entry.version,
+  };
+}
+
+// Repone la foto sin recordar la pantalla (C-15, C-16, D-12, D-13); la receta, solo si sigue
+function restoreTourSnapshot(snap) {
+  settingsView = snap.settingsView;
+  if (currentScreen !== snap.screen) showAppScreen(snap.screen, { remember: false });
+  else if (snap.screen === 'settings') renderSettings();
+  const period = periodKey();
+  state.view = snap.view;
+  state.refDate = snap.refDate;
+  state.openType = snap.openType;
+  render();
+  if (periodKey() !== period) loadData();
+  const { openId, tags, ...filters } = snap.recipes;
+  Object.assign(recipeState, filters, {
+    tags: [...tags], openId: recipeState.items.some((r) => r.id === openId) ? openId : null,
+  });
+  $('recipe-search').value = filters.text;
+  $('recipe-time').value = filters.maxTime === null ? '' : String(filters.maxTime);
+  $('recipe-order').value = filters.order;
+  renderRecipes();
+  if (listState.savedOpen !== snap.savedOpen) {
+    listState.savedOpen = snap.savedOpen;
+    renderShopping();
+  }
+  window.scrollTo(0, snap.scrollY);
+}
+
+// Al cruzar 768 o 1024 px, el paso se prepara otra vez: la app cierra el menú y cambia cómo se
+// ven lista y detalle de Recetas (C-22, D-15)
+function onTourWidthChange() {
+  if (tourState.active) goToTourStep(tourState.index);
 }
 
 // Marca lo señalado, para su scroll-margin (D-7)
@@ -4363,6 +4430,9 @@ function placeTour(rect) {
   spot.width = `${target.width}px`;
   spot.height = `${target.height}px`;
   const bubble = $('tour-bubble');
+  // El foco en el bocadillo puede desplazar la capa del tour (overflow: hidden) si algo asoma
+  // por un borde; así hueco y bocadillo siguen en sus coordenadas de la pantalla
+  $('tour').scrollTo(0, 0);
   const viewport = { width: document.documentElement.clientWidth, height: window.innerHeight };
   const pos = bubblePosition(target, { width: bubble.offsetWidth, height: bubble.offsetHeight }, viewport);
   bubble.style.top = `${pos.top}px`;
@@ -6065,6 +6135,9 @@ function bindEvents() {
   $('recover-dialog').addEventListener('close', onSearchChildClosed); // 023 D-16
   // Al cruzar los 768 px cambia el diseño (CSS) y el menú se cierra (CL-8)
   matchMedia('(min-width: 768px)').addEventListener('change', closeUserMenu);
+  // 034 D-15: después del de arriba, para volver a abrir el menú del paso 6 ya cerrado
+  PC_DESIGN.addEventListener('change', onTourWidthChange);
+  WIDE_RECIPES.addEventListener('change', onTourWidthChange);
   $('sidebar-toggle').addEventListener('click', toggleSidebar);
   readSidebar();
   calendarObserver.observe($('calendar')); // 008 RF-15
