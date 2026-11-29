@@ -2484,6 +2484,74 @@ function plannedText(name, type, isoDate, today) {
     `${date.getDate()} de ${MONTH_NAMES[date.getMonth()]}${year}.`;
 }
 
+// --- Novedades guiadas (034) ---
+
+// Versiones con novedades, de la más nueva a la más vieja: número, fecha de publicación,
+// puntos y los pasos de su tour (D-1). Los textos sirven para cualquier usuario (C-9).
+const NEWS = [
+  {
+    version: '6.2.4',
+    date: '2026-11-30',
+    points: [
+      'Al añadir una comida, «Recetas», junto al nombre del plato, abre vuestras recetas para elegir una.',
+      'En el detalle de una comida, «Ver receta» abre la receta de ese plato.',
+      'En una receta, «Planificar» la pone en un día de la semana, y «Hecha n veces» dice cuántas veces se ha hecho.',
+      'La lista de recetas se puede ordenar por «Más hechas» o «Hace más tiempo que no se hace».',
+      'Nuevo: esta ventana. Cada versión contará aquí lo nuevo; vuelve a verla desde tu menú → «Novedades».',
+    ],
+    tour: ['addRecipe', 'viewRecipe', 'plan', 'made', 'order', 'news'],
+  },
+];
+
+// Texto del bocadillo de cada paso del tour (C-9)
+const TOUR_TEXTS = {
+  addRecipe: 'Pulsa «Recetas» para elegir una receta para este plato.',
+  viewRecipe: '«Ver receta» abre la receta de este plato.',
+  plan: '«Planificar» pone esta receta en un día de la semana.',
+  made: 'Aquí ves cuántas veces se ha hecho y cuándo.',
+  order: 'Ordena por «Más hechas» o por las que hace más tiempo que no se hacen.',
+  news: 'Aquí vuelves a ver las novedades y su tour.',
+};
+
+const isVersion = (value) => typeof value === 'string' && /^\d+(\.\d+)*$/.test(value);
+
+// Compara dos versiones número a número: > 0 si a es más nueva, < 0 si es más vieja (D-2)
+function compareVersions(a, b) {
+  const x = a.split('.').map(Number);
+  const y = b.split('.').map(Number);
+  for (let i = 0; i < Math.max(x.length, y.length); i++) {
+    const diff = (x[i] || 0) - (y[i] || 0);
+    if (diff) return diff;
+  }
+  return 0;
+}
+
+// Clave de localStorage de la marca de un diseño (C-7)
+function newsDesignKey(isPc) {
+  return isPc ? 'news-pc' : 'news-mobile';
+}
+
+// Qué versiones salen al entrar y, en un navegador nuevo, qué marca se guarda sin abrir nada
+// (C-1, C-2, C-26, C-28, D-3). Una marca que no es una versión cuenta como sin marca.
+function newsOnEntry({ versions, seen, otherSeen, hadApp }) {
+  if (!versions.length) return { show: [], markSeen: null };
+  if (isVersion(seen)) return { show: versions.filter((v) => compareVersions(v.version, seen) > 0), markSeen: null };
+  if (hadApp || isVersion(otherSeen)) return { show: [versions[0]], markSeen: null };
+  return { show: [], markSeen: versions[0].version };
+}
+
+// Marca que se guarda al cerrar la ventana: la más nueva que enseñaba, solo si sube (C-6, D-2)
+function newsMarkOnClose(shown, stored) {
+  if (!shown.length) return null;
+  const newest = shown[0].version;
+  return isVersion(stored) && compareVersions(newest, stored) <= 0 ? null : newest;
+}
+
+// "Versión 6.2.4 · 30 nov" (C-1, D-2)
+function newsTitle(entry, today) {
+  return `Versión ${entry.version} · ${shortDate(entry.date, today)}`;
+}
+
 if (typeof module !== 'undefined') {
   module.exports = {
     MEAL_TYPES, UNITS, UNIT_PLURALS, INGREDIENT_UNITS, ARTICLE_UNITS,
@@ -2549,5 +2617,6 @@ if (typeof module !== 'undefined') {
     scaledAmount,
     MONTH_SHORT, MONTH_NAMES, shortDate, madeInfo, madeText, cleanRecipeCounts, copyRecipeCounts,
     plannerSlots, plannedText,
+    NEWS, TOUR_TEXTS, compareVersions, newsDesignKey, newsOnEntry, newsMarkOnClose, newsTitle,
   };
 }
