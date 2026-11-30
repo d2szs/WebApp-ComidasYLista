@@ -2894,6 +2894,24 @@ function toggleLinePrefix({ value, start, end }, kind) {
   return minimalEdit(value, next, mapPos(start, ops, true), mapPos(end, ops, true));
 }
 
+// Intro en un paso o una viñeta, con el cursor tras su marca: la línea nueva empieza por la
+// marca siguiente (con lo de la derecha detrás); en uno sin texto, quita la marca. En
+// cualquier otro caso, null: salto normal (C-20 a C-24, D-8)
+function enterEdit({ value, start, end }) {
+  if (start !== end) return null;
+  const line = touchedLines(value, start, start)[0];
+  const m = lineMark(line.text);
+  if ((m.kind !== 'step' && m.kind !== 'bullet') || start < line.start + m.length) return null;
+  if (!/\S/.test(line.text.slice(m.length))) {
+    return minimalEdit(value, value.slice(0, line.start) + value.slice(line.end), line.start, line.start);
+  }
+  const mark = m.kind === 'step' ? `${parseInt(m.mark, 10) + 1}${m.mark.slice(-1)} ` : m.mark + ' ';
+  const head = '\n' + line.text.slice(0, m.indent) + mark;
+  const rest = value.slice(start).replace(/^[^\S\n]+/, '');
+  const next = value.slice(0, start) + head + rest;
+  return minimalEdit(value, next, start + head.length, start + head.length);
+}
+
 if (typeof module !== 'undefined') {
   module.exports = {
     MEAL_TYPES, UNITS, UNIT_PLURALS, INGREDIENT_UNITS, ARTICLE_UNITS,
@@ -2961,6 +2979,6 @@ if (typeof module !== 'undefined') {
     plannerSlots, plannedText,
     NEWS, TOUR_PLACES, TOUR_TEXTS, compareVersions, newsDesignKey, newsOnEntry, newsMarkOnClose, newsTitle,
     tourSteps, tourCounter, tourMealDates, bubblePosition, tourKeyAction,
-    formatBlocks, inlineSpans, minimalEdit, toggleInline, toggleLinePrefix,
+    formatBlocks, inlineSpans, minimalEdit, toggleInline, toggleLinePrefix, enterEdit,
   };
 }
