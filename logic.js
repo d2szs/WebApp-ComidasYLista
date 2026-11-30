@@ -2728,6 +2728,172 @@ function inlineSpans(line, bold = false, italic = false) {
   return spans;
 }
 
+// Edición mínima para pasar de value a next: el tramo que cambia y la selección (D-5)
+function minimalEdit(value, next, selStart, selEnd) {
+  const max = Math.min(value.length, next.length);
+  let head = 0;
+  while (head < max && value[head] === next[head]) head++;
+  let tail = 0;
+  while (tail < max - head && value[value.length - 1 - tail] === next[next.length - 1 - tail]) tail++;
+  return { from: head, to: value.length - tail, text: next.slice(head, next.length - tail), selStart, selEnd };
+}
+
+// Aplica operaciones { at, del, ins } (ordenadas, sin solaparse) a un texto
+function applyOps(value, ops) {
+  let out = '';
+  let pos = 0;
+  for (const op of ops) {
+    out += value.slice(pos, op.at) + op.ins;
+    pos = op.at + op.del;
+  }
+  return out + value.slice(pos);
+}
+
+// Dónde queda una posición tras las operaciones; con after, una inserción justo en ella la
+// deja detrás (el texto se mueve con ella)
+function mapPos(p, ops, after) {
+  let shift = 0;
+  for (const op of ops) {
+    if (op.del === 0 && op.at === p) {
+      if (after) shift += op.ins.length;
+    } else if (p >= op.at + op.del) {
+      shift += op.ins.length - op.del;
+    } else if (p > op.at) {
+      return op.at + shift + op.ins.length;
+    } else {
+      break;
+    }
+  }
+  return p + shift;
+}
+
+// Las líneas que toca una selección: una que acaba al principio de una línea no la toca (D-7)
+function touchedLines(value, start, end) {
+  const last = end > start && (end === 0 || value[end - 1] === '\n') ? end - 1 : end;
+  const lines = [];
+  let ls = value.lastIndexOf('\n', start - 1) + 1;
+  while (true) {
+    let le = value.indexOf('\n', ls);
+    if (le === -1) le = value.length;
+    lines.push({ start: ls, end: le, text: value.slice(ls, le) });
+    if (le >= last || le === value.length) break;
+    ls = le + 1;
+  }
+  return lines;
+}
+
+const LINE_MARKS = {
+  step: /^(\s*)(\d{1,3}[.)])(\s+)/,
+  bullet: /^(\s*)([-•*])(\s+)/,
+  title: /^(\s*)(#+)(\s+)/,
+};
+
+// La marca de una línea: tipo, sangría, la marca y su largo con los espacios (D-3, D-7)
+function lineMark(text) {
+  for (const [kind, re] of Object.entries(LINE_MARKS)) {
+    const m = re.exec(text);
+    if (m) return { kind, indent: m[1].length, mark: m[2], length: m[0].length };
+  }
+  const indent = /^\s*/.exec(text)[0].length;
+  return { kind: null, indent, mark: '', length: indent };
+}
+
+const OTHER_INLINE = { '**': '_', '_': '**' };
+
+// Dónde está la marca de cada lado de un tramo, por dentro o justo fuera, saltando las de la
+// otra clase; null si no la hay (D-6)
+function inlineWrap(value, seg, min, max, mark) {
+  const other = OTHER_INLINE[mark];
+  let left = null;
+  let q = seg.start;
+  while (value.startsWith(other, q) && q < seg.end) q += other.length;
+  if (value.startsWith(mark, q)) left = q;
+  let r = seg.end;
+  while (r - other.length >= seg.start && value.slice(r - other.length, r) === other) r -= other.length;
+  let right = value.slice(r - mark.length, r) === mark && r - mark.length >= (left ?? seg.start) + (left === null ? 0 : mark.length)
+    ? r - mark.length : null;
+  if (left === null) {
+    q = seg.start;
+    while (q - other.length >= min && value.slice(q - other.length, q) === other) q -= other.length;
+    if (q - mark.length >= min && value.slice(q - mark.length, q) === mark) left = q - mark.length;
+  }
+  if (right === null) {
+    r = seg.end;
+    while (r + other.length <= max && value.startsWith(other, r)) r += other.length;
+    if (r + mark.length <= max && value.startsWith(mark, r)) right = r;
+  }
+  return left !== null && right !== null ? { left, right } : null;
+}
+
+// "B" (mark "**") e "I" (mark "_"): rodea o quita las marcas de lo seleccionado, línea a línea,
+// con la marca de la línea fuera; sin selección, las dos marcas y el cursor en medio (C-12 a
+// C-14, D-6)
+function toggleInline({ value, start, end }, mark) {
+  const segs = [];
+  if (end > start) {
+    for (const line of touchedLines(value, start, end)) {
+      const content = line.start + lineMark(line.text).length;
+      let a = Math.max(start, content);
+      let b = Math.min(end, line.end);
+      while (a < b && /\s/.test(value[a])) a++;
+      while (b > a && /\s/.test(value[b - 1])) b--;
+      if (a < b) segs.push({ start: a, end: b, min: content, max: line.end });
+    }
+  }
+  if (!segs.length) {
+    const line = touchedLines(value, start, start)[0];
+    const p = Math.max(start, line.start + lineMark(line.text).length);
+    const next = value.slice(0, p) + mark + mark + value.slice(p);
+    return minimalEdit(value, next, p + mark.length, p + mark.length);
+  }
+  const wraps = segs.map((seg) => inlineWrap(value, seg, seg.min, seg.max, mark));
+  const ops = [];
+  if (wraps.every(Boolean)) {
+    for (const w of wraps) ops.push({ at: w.left, del: mark.length, ins: '' }, { at: w.right, del: mark.length, ins: '' });
+  } else {
+    segs.forEach((seg, i) => {
+      if (!wraps[i]) ops.push({ at: seg.start, del: 0, ins: mark }, { at: seg.end, del: 0, ins: mark });
+    });
+  }
+  ops.sort((x, y) => x.at - y.at);
+  const next = applyOps(value, ops);
+  return minimalEdit(value, next, mapPos(segs[0].start, ops, true), mapPos(segs[segs.length - 1].end, ops, false));
+}
+
+// Pasos de la parte antes de una posición, contados como el detalle (C-1, C-15)
+function stepsBefore(value, pos) {
+  let count = 0;
+  const lines = value.slice(0, pos).split('\n');
+  lines.pop();
+  for (let i = lines.length - 1; i >= 0; i--) {
+    const type = lineKind(lines[i]).type;
+    if (type === 'title') break;
+    if (type === 'step') count++;
+  }
+  return count;
+}
+
+// "1.", "•" y "Título": pone la marca a cada línea tocada (quitando la otra que tuviera) o la
+// quita si todas la tenían; los números siguen a los pasos de su parte (C-15, C-16, D-7)
+function toggleLinePrefix({ value, start, end }, kind) {
+  let lines = touchedLines(value, start, end);
+  if (lines.length > 1) lines = lines.filter((line) => /\S/.test(line.text));
+  if (!lines.length) return null;
+  const marks = lines.map((line) => lineMark(line.text));
+  const remove = marks.every((m) => m.kind === kind);
+  let number = stepsBefore(value, lines[0].start) + 1;
+  const ops = lines.map((line, i) => {
+    const m = marks[i];
+    const at = line.start + m.indent;
+    const del = m.length - m.indent;
+    if (remove) return { at, del, ins: '' };
+    const ins = kind === 'step' ? `${number++}. ` : kind === 'bullet' ? (m.kind === 'bullet' ? m.mark : '•') + ' ' : '# ';
+    return { at, del, ins };
+  });
+  const next = applyOps(value, ops);
+  return minimalEdit(value, next, mapPos(start, ops, true), mapPos(end, ops, true));
+}
+
 if (typeof module !== 'undefined') {
   module.exports = {
     MEAL_TYPES, UNITS, UNIT_PLURALS, INGREDIENT_UNITS, ARTICLE_UNITS,
@@ -2795,6 +2961,6 @@ if (typeof module !== 'undefined') {
     plannerSlots, plannedText,
     NEWS, TOUR_PLACES, TOUR_TEXTS, compareVersions, newsDesignKey, newsOnEntry, newsMarkOnClose, newsTitle,
     tourSteps, tourCounter, tourMealDates, bubblePosition, tourKeyAction,
-    formatBlocks, inlineSpans,
+    formatBlocks, inlineSpans, minimalEdit, toggleInline, toggleLinePrefix,
   };
 }
