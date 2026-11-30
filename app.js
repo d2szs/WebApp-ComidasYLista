@@ -279,6 +279,50 @@ function buildFormatBar(textarea) {
     bar.append(node);
   }
   textarea.before(bar);
+  setupFormatEnter(textarea); // 035 C-20 a C-24
+}
+
+// Intro en pasos y viñetas (035 C-20 a C-25, D-8): en keydown (Intro sin modificadores ni
+// composición) y, para los teclados que avisan con 229, en beforeinput, salvo el que sigue a
+// un Mayús+Intro y los de la propia edición. Si ese beforeinput no se puede cancelar o llega
+// en composición, el salto entra y en el input siguiente se pone la marca tras él
+function setupFormatEnter(textarea) {
+  let shiftEnter = false;
+  let fixAfterBreak = false;
+  const caret = () => ({ value: textarea.value, start: textarea.selectionStart, end: textarea.selectionEnd });
+  textarea.addEventListener('keydown', (event) => {
+    shiftEnter = event.key === 'Enter' && event.shiftKey;
+    if (event.key !== 'Enter' || event.shiftKey || event.ctrlKey || event.altKey || event.metaKey || event.isComposing) return;
+    const edit = enterEdit(caret());
+    if (!edit) return;
+    event.preventDefault();
+    applyEdit(textarea, edit);
+  });
+  textarea.addEventListener('beforeinput', (event) => {
+    if (applyingEdit || (event.inputType !== 'insertLineBreak' && event.inputType !== 'insertParagraph')) return;
+    if (shiftEnter) {
+      shiftEnter = false;
+      return;
+    }
+    const edit = enterEdit(caret());
+    if (!edit) return;
+    if (event.cancelable && !event.isComposing) {
+      event.preventDefault();
+      applyEdit(textarea, edit);
+    } else {
+      fixAfterBreak = true;
+    }
+  });
+  textarea.addEventListener('input', () => {
+    if (!fixAfterBreak || applyingEdit) return;
+    fixAfterBreak = false;
+    const p = textarea.selectionStart - 1;
+    if (p < 0 || textarea.selectionEnd !== p + 1 || textarea.value[p] !== '\n') return;
+    const edit = enterEdit({ value: textarea.value.slice(0, p) + textarea.value.slice(p + 1), start: p, end: p });
+    if (!edit) return;
+    applyEdit(textarea, { from: p, to: p + 1, text: '', selStart: p, selEnd: p }); // quita el salto que entró
+    applyEdit(textarea, edit);
+  });
 }
 
 // Aplica una edición { from, to, text, selStart, selEnd } como si se escribiera, para que
