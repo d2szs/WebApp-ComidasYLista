@@ -1053,6 +1053,11 @@ body.dragging, body.dragging * { cursor: grabbing; }
 .detail-formatted ol, .detail-formatted ul { margin: 0; padding-left: 1.2rem; white-space: pre-wrap; }
 .detail-formatted ol { padding-left: 1.8rem; }
 .formatted-title { margin: 0; font-weight: 700; white-space: pre-wrap; }
+/* Barra de formato encima del campo, en una fila también a 360 px (035 C-11, C-29) */
+.format-bar { display: flex; flex-wrap: nowrap; gap: 0.3rem; margin-bottom: 0.3rem; }
+.format-button { min-width: 2.5rem; padding: 0.3rem 0.6rem; line-height: 1.2; }
+.format-bold { font-weight: 700; }
+.format-italic { font-style: italic; font-family: Georgia, serif; }
 .detail-dish a { color: var(--color-primary); text-decoration: underline; word-break: break-all; } /* 019 D-3 */
 .detail-buttons { display: flex; gap: 0.5rem; }
 .dish-save-recipe { display: block; margin-top: 0.5rem; } /* 026 D-13: bajo los datos de su plato */

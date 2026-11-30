@@ -321,10 +321,10 @@
         <span>Tiempo (min)</span>
         <input type="text" id="recipe-form-time" class="recipe-form-time" inputmode="numeric" maxlength="3" autocomplete="off">
       </label>
-      <label class="field" id="recipe-form-notes-field">
-        <span>Notas o variaciones</span>
-        <textarea id="recipe-form-notes" rows="3"></textarea>
-      </label>
+      <div class="field" id="recipe-form-notes-field">
+        <span id="recipe-form-notes-label">Notas o variaciones</span>
+        <textarea id="recipe-form-notes" rows="3" aria-labelledby="recipe-form-notes-label"></textarea>
+      </div>
       <!-- Etiquetas: pastillas con ✕ y campo con sugerencias (C-20, C-42, C-52) -->
       <div class="field recipe-form-tags-field">
         <label for="recipe-form-tag">Etiquetas</label>
@@ -680,10 +680,12 @@
         <div class="ingredients"></div>
         <button type="button" class="btn btn-text dish-add-ingredient">+ Añadir ingrediente</button>
       </div>
-      <label class="field">
-        <span>Receta</span>
+      <!-- div, no label: con la barra de formato dentro, la etiqueta nombraría al primer botón;
+           el campo apunta al span con aria-labelledby (035 D-9) -->
+      <div class="field dish-recipe-field">
+        <span class="dish-recipe-label">Receta</span>
         <textarea class="dish-recipe" rows="4"></textarea>
-      </label>
+      </div>
       <label class="field">
         <span>Referencia (enlace web)</span>
         <input type="url" class="dish-reference" placeholder="https://…">

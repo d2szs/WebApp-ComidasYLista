@@ -251,6 +251,58 @@ function formattedText(text) {
   return box;
 }
 
+// Botones de la barra de formato: texto, nombre accesible, clase y edición (035 C-12 a C-16)
+const FORMAT_BUTTONS = [
+  ['B', 'Negrita', 'format-bold', (v) => toggleInline(v, '**')],
+  ['I', 'Cursiva', 'format-italic', (v) => toggleInline(v, '_')],
+  ['1.', 'Pasos numerados', '', (v) => toggleLinePrefix(v, 'step')],
+  ['•', 'Viñetas', '', (v) => toggleLinePrefix(v, 'bullet')],
+  ['Título', 'Subtítulo', '', (v) => toggleLinePrefix(v, 'title')],
+];
+
+// Barra "B I 1. • Título" delante del campo. mousedown sin efecto: el campo no pierde el foco
+// ni el móvil cierra el teclado; al pulsar, la selección que guarda el campo, también tras
+// salir con el tabulador (035 C-11, C-17, D-9)
+function buildFormatBar(textarea) {
+  const bar = el('div', 'format-bar');
+  bar.setAttribute('role', 'toolbar');
+  bar.setAttribute('aria-label', 'Formato');
+  for (const [text, label, className, edit] of FORMAT_BUTTONS) {
+    const node = button(`btn format-button ${className}`.trim(), text, () => {
+      const { value, selectionStart: start, selectionEnd: end } = textarea;
+      textarea.focus();
+      textarea.setSelectionRange(start, end);
+      applyEdit(textarea, edit({ value, start, end }));
+    });
+    node.setAttribute('aria-label', label);
+    node.addEventListener('mousedown', (event) => event.preventDefault());
+    bar.append(node);
+  }
+  textarea.before(bar);
+}
+
+// Aplica una edición { from, to, text, selStart, selEnd } como si se escribiera, para que
+// Ctrl+Z la deshaga; si el navegador no deja, setRangeText y un input (035 C-18, D-5).
+// applyingEdit: los manejadores de Intro ignoran lo que provoca la propia edición
+let applyingEdit = false;
+function applyEdit(textarea, edit) {
+  if (!edit) return;
+  applyingEdit = true;
+  try {
+    if (edit.from !== edit.to || edit.text) {
+      textarea.setSelectionRange(edit.from, edit.to);
+      const done = document.execCommand(edit.text ? 'insertText' : 'delete', false, edit.text);
+      if (!done) {
+        textarea.setRangeText(edit.text, edit.from, edit.to);
+        textarea.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+    }
+    textarea.setSelectionRange(edit.selStart, edit.selEnd);
+  } finally {
+    applyingEdit = false;
+  }
+}
+
 function button(className, text, onClick) {
   const node = el('button', className, text);
   node.type = 'button';
@@ -1872,7 +1924,7 @@ function buildRecipeDish() {
   const dish = buildFormDish($('recipe-form-dish'), { noLink: true }); // 030 D-10: sin marca
   dish.node.classList.add('recipe-dish');
   dish.nameLabel.textContent = 'Nombre de receta *';
-  dish.recipe.previousElementSibling.textContent = 'Preparación';
+  dish.node.querySelector('.dish-recipe-label').textContent = 'Preparación'; // 035 D-9: por su clase
   dish.persons.closest('.field').after($('recipe-form-time-field'));
   dish.recipe.closest('.field').after($('recipe-form-notes-field'));
   dish.time = $('recipe-form-time'); // markRecipeInvalid lo busca como 'time'
@@ -5236,6 +5288,10 @@ function buildFormDish(container, { noLink = false } = {}) {
   const label = find('.dish-name-label');
   label.id = `dish-name-label-${++dishCount}`;
   dish.name.setAttribute('aria-labelledby', label.id); // D-10: el título, sin lo de la fila
+  const recipeLabel = find('.dish-recipe-label');
+  recipeLabel.id = `dish-recipe-label-${dishCount}`;
+  dish.recipe.setAttribute('aria-labelledby', recipeLabel.id); // 035 D-9
+  buildFormatBar(dish.recipe); // 035 C-11
   if (noLink) {
     dish.recipeList.remove();
     dish.recipesButton.remove();
@@ -6289,6 +6345,7 @@ function bindEvents() {
   setupRecipePicker(); // 030 C-11
   setupPlanner(); // 032 C-10
   recipeForm.dish = buildRecipeDish();
+  buildFormatBar($('recipe-form-notes')); // 035 C-11
   setupRecipeTags(); // C-20
   setupRecipeFormStars(); // C-21
   $('recipe-cancel').addEventListener('click', () => $('recipe-dialog').close()); // C-22
