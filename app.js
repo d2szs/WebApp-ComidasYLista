@@ -203,6 +203,54 @@ function el(tag, className, text) {
   return node;
 }
 
+// Trozos de una línea como nodos de texto dentro de strong/em, nunca HTML (035 C-5, C-32)
+function appendSpans(node, line) {
+  for (const span of inlineSpans(line)) {
+    let piece = document.createTextNode(span.text);
+    if (span.italic) { const em = el('em'); em.append(piece); piece = em; }
+    if (span.bold) { const strong = el('strong'); strong.append(piece); piece = strong; }
+    node.append(piece);
+  }
+}
+
+// Tramo de líneas de texto en un p con pre-wrap; "\n" de más si acaba en línea en blanco
+// y le sigue otro bloque, para que esa línea ocupe su alto (035 D-2)
+function formattedParagraph(lines, breakAfter) {
+  const p = el('p', 'detail-recipe');
+  lines.forEach((line, i) => {
+    if (i) p.append('\n');
+    appendSpans(p, line);
+  });
+  if (breakAfter) p.append('\n');
+  return p;
+}
+
+// Texto con formato del detalle: sin marcas de bloque, un solo párrafo como antes (C-8);
+// con alguna, párrafos, listas numeradas (con start, C-2), viñetas y subtítulos (035 D-2)
+function formattedText(text) {
+  const blocks = formatBlocks(text);
+  if (blocks.every((block) => block.type === 'text')) return formattedParagraph(text.split(/\r?\n/), false);
+  const box = el('div', 'detail-formatted');
+  for (const block of blocks) {
+    if (block.type === 'text') box.append(formattedParagraph(block.lines, block.breakAfter));
+    else if (block.type === 'title') {
+      const title = el('p', 'formatted-title');
+      appendSpans(title, block.text);
+      box.append(title);
+    } else {
+      const list = el(block.type === 'steps' ? 'ol' : 'ul');
+      if (block.type === 'steps' && block.start > 1) list.start = block.start;
+      for (const item of block.items) {
+        const li = el('li');
+        appendSpans(li, item);
+        list.append(li);
+      }
+      box.append(list);
+    }
+  }
+  return box;
+}
+
 function button(className, text, onClick) {
   const node = el('button', className, text);
   node.type = 'button';
@@ -1718,8 +1766,8 @@ function renderRecipeDetail(view) {
     for (const ingredient of recipe.ingredientes) list.append(el('li', null, formatIngredient(ingredient)));
     box.append(el('p', 'detail-subtitle', 'Ingredientes'), list);
   }
-  if (recipe.preparacion) box.append(el('p', 'detail-subtitle', 'Preparación'), el('p', 'detail-recipe', recipe.preparacion));
-  if (recipe.notas) box.append(el('p', 'detail-subtitle', 'Notas o variaciones'), el('p', 'detail-recipe', recipe.notas));
+  if (recipe.preparacion) box.append(el('p', 'detail-subtitle', 'Preparación'), formattedText(recipe.preparacion)); // 035 C-10
+  if (recipe.notas) box.append(el('p', 'detail-subtitle', 'Notas o variaciones'), formattedText(recipe.notas));
   const link = safeLink(recipe.referencia);
   if (link) {
     const a = el('a', null, link);
@@ -5096,7 +5144,7 @@ function buildDishDetail(dish, title, meal, index) {
     box.append(el('p', 'detail-subtitle', 'Ingredientes'), list);
   }
   if (dish.receta) {
-    box.append(el('p', 'detail-subtitle', 'Receta'), el('p', 'detail-recipe', dish.receta));
+    box.append(el('p', 'detail-subtitle', 'Receta'), formattedText(dish.receta)); // 035 C-10
   }
   const link = safeLink(dish.referencia);
   if (link) {

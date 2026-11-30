@@ -1048,6 +1048,11 @@ body.dragging, body.dragging * { cursor: grabbing; }
 .detail-persons { margin-top: 0; } /* el h3 ya deja 0,3 rem debajo (018 D-9) */
 .detail-dish ul { margin: 0; padding-left: 1.2rem; }
 .detail-recipe { margin: 0; white-space: pre-wrap; }
+.detail-recipe, .detail-formatted { overflow-wrap: anywhere; } /* 035 C-29, D-12 */
+/* Texto con formato (035 D-2): listas sin margen, con sangría colgante (C-7) */
+.detail-formatted ol, .detail-formatted ul { margin: 0; padding-left: 1.2rem; white-space: pre-wrap; }
+.detail-formatted ol { padding-left: 1.8rem; }
+.formatted-title { margin: 0; font-weight: 700; white-space: pre-wrap; }
 .detail-dish a { color: var(--color-primary); text-decoration: underline; word-break: break-all; } /* 019 D-3 */
 .detail-buttons { display: flex; gap: 0.5rem; }
 .dish-save-recipe { display: block; margin-top: 0.5rem; } /* 026 D-13: bajo los datos de su plato */
