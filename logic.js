@@ -2490,6 +2490,14 @@ function plannedText(name, type, isoDate, today) {
 // puntos y los pasos de su tour (D-1). Los textos sirven para cualquier usuario (C-9).
 const NEWS = [
   {
+    version: '6.3',
+    date: '2026-12-01',
+    points: [
+      'La preparación, las notas y la receta de cada plato se pueden escribir con pasos numerados, viñetas, subtítulos, negrita y cursiva, con los botones de encima del campo.',
+    ],
+    tour: ['formatText'],
+  },
+  {
     version: '6.2.4',
     date: '2026-11-29',
     points: [
@@ -2511,6 +2519,7 @@ const TOUR_PLACES = {
   made: 'Recetas › Receta',
   order: 'Recetas › Lista',
   news: 'Menú del usuario',
+  formatText: 'Recetas › Añadir receta',
 };
 
 // Texto del bocadillo de cada paso del tour, que empieza por el sitio (C-9, C-34)
@@ -2521,6 +2530,7 @@ const TOUR_TEXTS = {
   made: 'En Recetas, dentro de una receta, aquí ves cuántas veces se ha hecho y cuándo.',
   order: 'En Recetas, en la lista, ordena por «Más hechas» o por las que hace más tiempo que no se hacen.',
   news: 'En tu menú (el círculo de arriba), aquí vuelves a ver las novedades y su tour.',
+  formatText: 'En Recetas, al añadir una receta, estos botones dan formato al texto: pasos numerados, viñetas, subtítulos, negrita y cursiva. También en las notas y en la receta de cada comida.',
 };
 
 const isVersion = (value) => typeof value === 'string' && /^\d+(\.\d+)*$/.test(value);
@@ -2572,6 +2582,7 @@ function tourSteps(ids, { built, hasMealDate, hasRecipes, hasCounts }) {
     made: hasRecipes && hasCounts,
     order: hasRecipes,
     news: true,
+    formatText: true,
   };
   return ids.filter((id) => built.has(id) && possible[id] === true);
 }
@@ -2620,6 +2631,101 @@ function bubblePosition(target, bubble, viewport) {
 // Teclas del tour: Esc sale, flechas pasan (C-13, D-16)
 function tourKeyAction(key) {
   return { Escape: 'exit', ArrowRight: 'next', ArrowLeft: 'prev' }[key] || null;
+}
+
+// --- Texto con formato (035) ---
+
+// Marcas de una línea, tras los espacios del principio (D-3); "espacio" es \s
+const STEP_LINE = /^\s*(\d{1,3})([.)])\s+(.*)$/;
+const BULLET_LINE = /^\s*([-•*])\s+(.*)$/;
+const TITLE_LINE = /^\s*#+\s+(\S.*)$/;
+
+// Qué es una línea: paso, viñeta, subtítulo o texto, con lo que va tras su marca (C-1 a C-4)
+function lineKind(line) {
+  let m = STEP_LINE.exec(line);
+  if (m) return { type: 'step', text: m[3] };
+  m = BULLET_LINE.exec(line);
+  if (m) return { type: 'bullet', text: m[2] };
+  m = TITLE_LINE.exec(line);
+  if (m) return { type: 'title', text: m[1] };
+  return { type: 'text', text: line };
+}
+
+// Bloques del detalle: texto (líneas tal cual), pasos (numerados por parte), viñetas y
+// subtítulos. breakAfter: el tramo de texto acaba en línea en blanco y le sigue otro bloque,
+// para que esa línea ocupe su alto (C-1 a C-4, C-8, D-2)
+function formatBlocks(text) {
+  if (!text) return [];
+  const blocks = [];
+  let stepCount = 0;
+  for (const line of text.split(/\r?\n/)) {
+    const kind = lineKind(line);
+    const last = blocks[blocks.length - 1];
+    if (kind.type === 'title') {
+      blocks.push({ type: 'title', text: kind.text });
+      stepCount = 0;
+    } else if (kind.type === 'step') {
+      stepCount++;
+      if (last?.type === 'steps') last.items.push(kind.text);
+      else blocks.push({ type: 'steps', start: stepCount, items: [kind.text] });
+    } else if (kind.type === 'bullet') {
+      if (last?.type === 'bullets') last.items.push(kind.text);
+      else blocks.push({ type: 'bullets', items: [kind.text] });
+    } else if (last?.type === 'text') {
+      last.lines.push(line);
+    } else {
+      blocks.push({ type: 'text', lines: [line], breakAfter: false });
+    }
+  }
+  blocks.forEach((block, i) => {
+    if (block.type === 'text') block.breakAfter = i < blocks.length - 1 && /^\s*$/.test(block.lines[block.lines.length - 1]);
+  });
+  return blocks;
+}
+
+const isWordChar = (ch) => ch !== undefined && /[\p{L}\p{N}]/u.test(ch);
+const isSpace = (ch) => ch === undefined || /\s/.test(ch);
+
+// Dónde cierra la marca que abre en "open" (posición del cierre), o -1 (C-6, D-4)
+function inlineClose(line, open, mark) {
+  const from = open + mark.length;
+  if (isSpace(line[from])) return -1;
+  if (mark === '_' && isWordChar(line[open - 1])) return -1;
+  for (let j = line.indexOf(mark, from + 1); j !== -1; j = line.indexOf(mark, j + 1)) {
+    if (isSpace(line[j - 1])) continue;
+    if (mark === '_' && isWordChar(line[j + 1])) continue;
+    return j;
+  }
+  return -1;
+}
+
+// Trozos de una línea con su negrita y cursiva, de izquierda a derecha y por dentro (C-5, D-4)
+function inlineSpans(line, bold = false, italic = false) {
+  const spans = [];
+  const push = (span) => {
+    const last = spans[spans.length - 1];
+    if (!span.text) return;
+    if (last && last.bold === span.bold && last.italic === span.italic) last.text += span.text;
+    else spans.push({ ...span });
+  };
+  let plain = '';
+  let i = 0;
+  while (i < line.length) {
+    const mark = line.startsWith('**', i) ? '**' : line[i] === '_' ? '_' : null;
+    const close = mark ? inlineClose(line, i, mark) : -1;
+    if (close === -1) {
+      plain += line[i];
+      i++;
+      continue;
+    }
+    push({ text: plain, bold, italic });
+    plain = '';
+    const inner = line.slice(i + mark.length, close);
+    for (const span of inlineSpans(inner, bold || mark === '**', italic || mark === '_')) push(span);
+    i = close + mark.length;
+  }
+  push({ text: plain, bold, italic });
+  return spans;
 }
 
 if (typeof module !== 'undefined') {
@@ -2689,5 +2795,6 @@ if (typeof module !== 'undefined') {
     plannerSlots, plannedText,
     NEWS, TOUR_PLACES, TOUR_TEXTS, compareVersions, newsDesignKey, newsOnEntry, newsMarkOnClose, newsTitle,
     tourSteps, tourCounter, tourMealDates, bubblePosition, tourKeyAction,
+    formatBlocks, inlineSpans,
   };
 }
