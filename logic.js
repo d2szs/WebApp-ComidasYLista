@@ -3061,6 +3061,94 @@ function webSteps(instructions) {
   return lines;
 }
 
+// Formas de las unidades en la web (sin mayúsculas, tildes ni punto final) → unidad de la app;
+// cada una vale también con "s" o "es" de más (C-28)
+const WEB_UNITS = {
+  g: 'gr', gr: 'gr', gramo: 'gr', kg: 'kg', kilo: 'kg', kilogramo: 'kg',
+  ml: 'ml', mililitro: 'ml', l: 'l', litro: 'l',
+  cucharada: 'cda', cda: 'cda', cucharadita: 'cdta', cdta: 'cdta',
+  taza: 'taza', vaso: 'vaso', vasito: 'vasito', diente: 'diente', pizca: 'pizca', lata: 'lata',
+  bote: 'bote', paquete: 'paquete', sobre: 'sobre', loncha: 'loncha', chorrito: 'chorrito',
+  cup: 'taza', tbsp: 'cda', tablespoon: 'cda', tsp: 'cdta', teaspoon: 'cdta',
+  clove: 'diente', pinch: 'pizca', can: 'lata',
+};
+// Unidades que se convierten: factor y unidad de la app (C-29, D-13)
+const WEB_CONVERSIONS = { oz: [28.3495, 'gr'], lb: [453.592, 'gr'], 'fl oz': [29.5735, 'ml'] };
+// Apellidos de la unidad que se quitan antes del "de" (C-52)
+const UNIT_SURNAME = /^(?:soperas?|de postre|de cafe|rasas?|colmadas?|grandes?|pequenas?|medianas?)(?=\s|$)\s*/;
+
+// Unidad de la web por su forma: la de la app, o null (C-28)
+function webUnit(word) {
+  const plain = plainWebText(word).replace(/\.$/, '');
+  for (const form of [plain, plain.replace(/s$/, ''), plain.replace(/es$/, '')]) {
+    if (WEB_UNITS[form] || WEB_CONVERSIONS[form]) return form;
+  }
+  return null;
+}
+
+const WEB_NUMBER = /^((?:\d+\s+)?\d+\s*\/\s*\d+|\d+(?:[.,]\d+)?(?:\s*[½⅓¼¾⅔])?|[½⅓¼¾⅔])/;
+const WEB_WORD = /^\s*(\p{L}+\.?)(?=[^\p{L}]|$)/u;
+
+// Una línea de recipeIngredient → { nombre, cantidad, unidad }; lo que no se entiende, entero
+// al nombre (C-26 a C-31, C-52, D-13). null si la línea queda vacía.
+function parseWebIngredient(value) {
+  const line = cleanWebText(value).normalize('NFC');
+  if (!line) return null;
+  const whole = { nombre: cleanWebText(line, 200), cantidad: null, unidad: null };
+  const number = WEB_NUMBER.exec(line);
+  if (!number) return whole;
+  let amount = parseAmountText(number[1].replace(/\s*\/\s*/, '/').replace(/\s+/g, ' '));
+  let rest = line.slice(number[1].length);
+  if (amount === null || /^\s*(?:[-–]|a\s+\d|x(?:\s|\d|$))/i.test(rest) || !/^\s*\p{L}/u.test(rest)) return whole;
+  let unit = 'und';
+  const word = WEB_WORD.exec(rest);
+  let form = word && webUnit(word[1]);
+  let used = word ? word[0].length : 0;
+  if (word && /^fl\.?$/i.test(word[1])) {
+    const next = WEB_WORD.exec(rest.slice(used));
+    if (next && webUnit(next[1]) === 'oz') [form, used] = ['fl oz', used + next[0].length];
+  }
+  if (form) {
+    rest = rest.slice(used).trim();
+    for (let m; (m = UNIT_SURNAME.exec(plainWebText(rest))) && rest.length > m[0].length;) rest = rest.slice(m[0].length);
+    rest = rest.replace(/^de\s+/i, '');
+    if (WEB_CONVERSIONS[form]) {
+      const [factor, target] = WEB_CONVERSIONS[form];
+      amount = Math.round(amount * factor);
+      if (!amount) return whole;
+      unit = target;
+    } else {
+      unit = WEB_UNITS[form];
+    }
+  }
+  const nombre = cleanWebText(rest, 200);
+  return nombre ? { nombre, cantidad: amount, unidad: unit } : whole;
+}
+
+// Una palabra igual a otra, o con una "s" o "es" de más o de menos (C-32, C-33)
+const sameWordOrPlural = (a, b) => a === b || a === b + 's' || a === b + 'es' || b === a + 's' || b === a + 'es';
+const keyWords = (key) => key.split(/[^\p{L}\p{N}]+/u).filter(Boolean);
+
+// Nombre vuestro de un ingrediente: el vuestro si equivale (solo cambia singular o plural);
+// si no, la sugerencia del más largo que está dentro como palabras enteras y seguidas (C-32, C-33, D-13)
+function ownIngredientName(name, names) {
+  const key = articleKey(name);
+  const equal = names.find((own) => {
+    const ownKey = articleKey(own);
+    return ownKey && sameWordOrPlural(key, ownKey);
+  });
+  if (equal) return { nombre: equal, sugerencia: null };
+  const words = keyWords(key);
+  let best = null;
+  for (const own of names) {
+    const ownWords = keyWords(articleKey(own));
+    if (!ownWords.length || (best && own.length <= best.length)) continue;
+    const inside = words.some((_, i) => ownWords.every((w, j) => words[i + j] !== undefined && sameWordOrPlural(words[i + j], w)));
+    if (inside) best = own;
+  }
+  return { nombre: name, sugerencia: best };
+}
+
 if (typeof module !== 'undefined') {
   module.exports = {
     MEAL_TYPES, UNITS, UNIT_PLURALS, INGREDIENT_UNITS, ARTICLE_UNITS,
@@ -3129,6 +3217,6 @@ if (typeof module !== 'undefined') {
     NEWS, TOUR_PLACES, TOUR_TEXTS, compareVersions, newsDesignKey, newsOnEntry, newsMarkOnClose, newsTitle,
     tourSteps, tourCounter, tourMealDates, bubblePosition, tourKeyAction,
     formatBlocks, inlineSpans, minimalEdit, toggleInline, toggleLinePrefix, enterEdit,
-    cleanWebText, webPersons, isoMinutes, webMinutes, webSteps,
+    cleanWebText, webPersons, isoMinutes, webMinutes, webSteps, parseWebIngredient, ownIngredientName,
   };
 }
