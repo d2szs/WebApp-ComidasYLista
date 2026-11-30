@@ -2491,7 +2491,7 @@ function plannedText(name, type, isoDate, today) {
 const NEWS = [
   {
     version: '6.3',
-    date: '2026-12-01',
+    date: '2026-11-30',
     points: [
       'La preparación, las notas y la receta de cada plato se pueden escribir con pasos numerados, viñetas, subtítulos, negrita y cursiva, con los botones de encima del campo.',
     ],
