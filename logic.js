@@ -2490,6 +2490,14 @@ function plannedText(name, type, isoDate, today) {
 // puntos y los pasos de su tour (D-1). Los textos sirven para cualquier usuario (C-9).
 const NEWS = [
   {
+    version: '6.4',
+    date: '2026-12-01',
+    points: [
+      'Trae una receta de una web: pega su enlace en «Desde una web» (Recetas) o pulsa «Rellenar» junto a la referencia, revísala y guárdala.',
+    ],
+    tour: ['webRecipe', 'fillRecipe'],
+  },
+  {
     version: '6.3',
     date: '2026-11-30',
     points: [
@@ -2520,6 +2528,8 @@ const TOUR_PLACES = {
   order: 'Recetas › Lista',
   news: 'Menú del usuario',
   formatText: 'Recetas › Añadir receta',
+  webRecipe: 'Recetas',
+  fillRecipe: 'Recetas › Añadir receta',
 };
 
 // Texto del bocadillo de cada paso del tour, que empieza por el sitio (C-9, C-34)
@@ -2531,6 +2541,8 @@ const TOUR_TEXTS = {
   order: 'En Recetas, en la lista, ordena por «Más hechas» o por las que hace más tiempo que no se hacen.',
   news: 'En tu menú (el círculo de arriba), aquí vuelves a ver las novedades y su tour.',
   formatText: 'En Recetas, al añadir una receta, estos botones dan formato al texto: pasos numerados, viñetas, subtítulos, negrita y cursiva. También en las notas y en la receta de cada comida.',
+  webRecipe: 'En Recetas, «Desde una web» trae una receta pegando su enlace: rellena el formulario para que la revises antes de guardarla.',
+  fillRecipe: 'En Recetas, al añadir o editar una receta, «Rellenar» trae lo que dice la web de «Referencia».',
 };
 
 const isVersion = (value) => typeof value === 'string' && /^\d+(\.\d+)*$/.test(value);
@@ -2912,6 +2924,143 @@ function enterEdit({ value, start, end }) {
   return minimalEdit(value, next, start + head.length, start + head.length);
 }
 
+// --- Receta de una web (036) ---
+
+// Entidades con nombre que se traducen; las demás quedan tal cual (D-10)
+const WEB_ENTITIES = {
+  amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ',
+  aacute: 'á', eacute: 'é', iacute: 'í', oacute: 'ó', uacute: 'ú',
+  Aacute: 'Á', Eacute: 'É', Iacute: 'Í', Oacute: 'Ó', Uacute: 'Ú',
+  auml: 'ä', euml: 'ë', iuml: 'ï', ouml: 'ö', uuml: 'ü',
+  Auml: 'Ä', Euml: 'Ë', Iuml: 'Ï', Ouml: 'Ö', Uuml: 'Ü',
+  ntilde: 'ñ', Ntilde: 'Ñ', iexcl: '¡', iquest: '¿', ordm: 'º', ordf: 'ª', deg: '°',
+  frac12: '½', frac14: '¼', frac34: '¾', hellip: '…', ndash: '–', mdash: '—',
+  lsquo: '‘', rsquo: '’', ldquo: '“', rdquo: '”', laquo: '«', raquo: '»', times: '×',
+};
+
+// Una entidad como su carácter, o tal cual si no se conoce o no es un carácter válido
+function webEntity(match, body) {
+  if (body[0] !== '#') return WEB_ENTITIES[body] ?? match;
+  const hex = /^#x([0-9a-f]+)$/i.exec(body);
+  const dec = /^#(\d+)$/.exec(body);
+  const code = hex ? parseInt(hex[1], 16) : dec ? parseInt(dec[1], 10) : NaN;
+  return code > 0 && code <= 0x10ffff ? String.fromCodePoint(code) : match;
+}
+
+// Texto de la web sin etiquetas, con las entidades como su carácter (una pasada) y los
+// espacios juntos en uno; con max, cortado a max caracteres sin partir un emoji (C-19, D-10)
+function cleanWebText(value, max) {
+  if (typeof value !== 'string') return '';
+  const text = value
+    .replace(/<[^>]*>/g, ' ')
+    .replace(/&(#x[0-9a-z]+|#\d+|[a-z][a-z0-9]*);/gi, webEntity)
+    .replace(/\s+/g, ' ')
+    .trim();
+  return max === undefined ? text : Array.from(text).slice(0, max).join('').trim();
+}
+
+// Sin mayúsculas ni tildes, para comparar palabras de la web
+const plainWebText = (text) => text.toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
+
+const PERSONS_WORDS = 'personas?|racion(?:es)?|comensal(?:es)?|porcion(?:es)?|servings?|serves|people|portions?';
+const PERSONS_TEXT = new RegExp(`^(?:(?:para|${PERSONS_WORDS})\\s*:?\\s*)?(\\d{1,2})(?:\\s+(?:${PERSONS_WORDS}))?$`);
+
+// Personas de recipeYield (o de su primer valor): de 1 a 99, o null (C-20, D-11)
+function webPersons(value) {
+  const first = Array.isArray(value) ? value[0] : value;
+  let n = null;
+  if (typeof first === 'number') n = first;
+  else if (typeof first === 'string') {
+    const m = PERSONS_TEXT.exec(plainWebText(cleanWebText(first)));
+    if (m) n = Number(m[1]);
+  }
+  return Number.isInteger(n) && n >= 1 && n <= 99 ? n : null;
+}
+
+const ISO_DURATION = /^P(?:(\d+)D)?(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?$/i;
+
+// Minutos de una duración ISO 8601 ("PT1H30M" → 90), sin redondear; null si no se lee (D-11)
+function isoMinutes(value) {
+  if (typeof value !== 'string') return null;
+  const m = ISO_DURATION.exec(value.trim());
+  if (!m || m.slice(1).every((part) => part === undefined)) return null;
+  if (/T$/i.test(value.trim())) return null;
+  const [days, hours, minutes, seconds] = m.slice(1).map((part) => Number(part || 0));
+  return days * 1440 + hours * 60 + minutes + seconds / 60;
+}
+
+// Tiempo de la receta: totalTime, o prepTime + cookTime; redondeado, de 1 a 999 o null (C-21)
+function webMinutes({ totalTime, prepTime, cookTime }) {
+  let total = isoMinutes(totalTime);
+  if (total === null) {
+    const parts = [isoMinutes(prepTime), isoMinutes(cookTime)].filter((part) => part !== null);
+    total = parts.length ? parts.reduce((a, b) => a + b, 0) : null;
+  }
+  if (total === null) return null;
+  const rounded = Math.round(total);
+  return rounded >= 1 && rounded <= 999 ? rounded : null;
+}
+
+const STEP_NUMBER = /^(?:(?:paso|step)\s*)?\d{1,3}\s*[.):-]\s*/i;
+
+// Un texto de la web sin nada que la app lea como negrita o cursiva (C-24, D-12)
+function withoutInlineFormat(text) {
+  if (inlineSpans(text).every((span) => !span.bold && !span.italic)) return text;
+  return text.replace(/\*\*/g, '*').replace(/_/g, '-');
+}
+
+// Pasos de un texto: uno por línea no vacía (también <br>), sin su número inicial (C-22, C-23)
+function webTextSteps(text) {
+  return text.replace(/<br\s*\/?>/gi, '\n').split(/\r?\n/)
+    .map((line) => {
+      const clean = cleanWebText(line);
+      const rest = clean.replace(STEP_NUMBER, '');
+      return withoutInlineFormat(rest || clean);
+    })
+    .filter(Boolean);
+}
+
+const isWebSection = (item) => {
+  const type = item['@type'];
+  return Array.isArray(item.itemListElement) || type === 'HowToSection' ||
+    (Array.isArray(type) && type.includes('HowToSection'));
+};
+
+// Partes de recipeInstructions: pasos y secciones con sus partes, sin lo vacío (D-12)
+function webInstructionParts(value) {
+  if (typeof value === 'string') return webTextSteps(value).map((text) => ({ step: text }));
+  if (Array.isArray(value)) return value.flatMap(webInstructionParts);
+  if (!value || typeof value !== 'object') return [];
+  if (isWebSection(value)) {
+    const parts = webInstructionParts(value.itemListElement);
+    if (!parts.length) return [];
+    const name = withoutInlineFormat(cleanWebText(value.name));
+    return name ? [{ section: name, parts }] : parts;
+  }
+  const text = typeof value.text === 'string' && webTextSteps(value.text).length ? value.text : value.name;
+  return typeof text === 'string' ? webTextSteps(text).map((step) => ({ step })) : [];
+}
+
+// Preparación como líneas "1. …" y "# sección"; la numeración vuelve a 1 tras cada "#",
+// como la cuenta formatBlocks (C-22 a C-25, D-12)
+function webSteps(instructions) {
+  const lines = [];
+  let n = 0;
+  const add = (parts) => {
+    for (const part of parts) {
+      if (part.section) {
+        lines.push('# ' + part.section);
+        n = 0;
+        add(part.parts);
+      } else {
+        lines.push(`${++n}. ${part.step}`);
+      }
+    }
+  };
+  add(webInstructionParts(instructions));
+  return lines;
+}
+
 if (typeof module !== 'undefined') {
   module.exports = {
     MEAL_TYPES, UNITS, UNIT_PLURALS, INGREDIENT_UNITS, ARTICLE_UNITS,
@@ -2980,5 +3129,6 @@ if (typeof module !== 'undefined') {
     NEWS, TOUR_PLACES, TOUR_TEXTS, compareVersions, newsDesignKey, newsOnEntry, newsMarkOnClose, newsTitle,
     tourSteps, tourCounter, tourMealDates, bubblePosition, tourKeyAction,
     formatBlocks, inlineSpans, minimalEdit, toggleInline, toggleLinePrefix, enterEdit,
+    cleanWebText, webPersons, isoMinutes, webMinutes, webSteps,
   };
 }
