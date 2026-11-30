@@ -4382,6 +4382,21 @@ const TOUR_STEPS = {
     },
     target: () => (currentScreen === 'recipes' && !recipeState.openId ? $('recipe-order').closest('.recipe-filter-row') : null),
   },
+  formatText: { // 035 C-28, D-10: "Añadir receta" vacío, también sin red ("Guardar" desactivado)
+    prepare() {
+      showAppScreen('recipes', { remember: false });
+      fillRecipeForm();
+      recipeForm.source = null;
+      recipeForm.opened++;
+      refreshRecipeSave();
+      $('recipe-dialog').showModal();
+      tourState.opened.recipeForm = true;
+      $('recipe-dialog').scrollTop = 0;
+      return true;
+    },
+    // La barra de "Preparación"
+    target: () => ($('recipe-dialog').open ? recipeForm.dish.recipe.previousElementSibling : null),
+  },
   news: {
     prepare() {
       openUserMenu();
@@ -4463,6 +4478,11 @@ function closeTourOpened() {
     formState.open = false;
     announceForm();
     dialog.close();
+  }
+  const recipeDialog = $('recipe-dialog');
+  if (opened.recipeForm && recipeDialog.open) { // 035 D-10: sin guardar, como el de comida
+    closed = Promise.all([closed, new Promise((resolve) => recipeDialog.addEventListener('close', resolve, { once: true }))]);
+    recipeDialog.close();
   }
   if (opened.menu) closeUserMenu();
   tourState.opened = {};
