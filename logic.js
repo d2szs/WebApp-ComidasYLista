@@ -3149,6 +3149,133 @@ function ownIngredientName(name, names) {
   return { nombre: name, sugerencia: best };
 }
 
+const WEB_LINK_ERROR = 'Escribe un enlace que empiece por http:// o https://'; // C-5
+const FILL_LINK_ERROR = 'Escribe en «Referencia» un enlace que empiece por http:// o https://'; // C-7
+const WEB_REPLACE_TEXT = '¿Sustituir lo escrito por lo que trae la web? Las notas y tus estrellas no cambian.'; // C-12
+const WEB_MAX_ITEMS = 100; // ingredientes y pasos que entran (C-59, D-24)
+
+// El enlace empieza por http:// o https:// y sigue algo (C-5, C-7)
+function isWebLink(text) {
+  return typeof text === 'string' && /^https?:\/\/\S/i.test(text.trim());
+}
+
+// Clave de "enlace igual": sin mayúsculas del dominio, http/https, "www." inicial, barra final
+// ni lo que va tras "#"; la ruta y "?…" cuentan. null si no es http/https (Definiciones, C-15)
+function linkKey(text) {
+  if (typeof text !== 'string') return null;
+  const m = /^https?:\/\/([^/?#]*)([^#]*)/i.exec(text.trim());
+  if (!m) return null;
+  return m[1].toLowerCase().replace(/^www\./, '') + m[2].replace(/\/$/, '');
+}
+
+// Receta cargada con el enlace igual en "Referencia": la primera por nombre, o null (C-15, C-54, C-58)
+function recipeWithLink(url, recipes) {
+  const key = linkKey(url);
+  if (!key) return null;
+  return [...recipes].sort(recipeByName).find((recipe) => linkKey(recipe.referencia) === key) || null;
+}
+
+// "Esta web ya está en la receta «Lentejas»." (C-15)
+function webSameLinkText(name) {
+  return `Esta web ya está en la receta «${name}».`;
+}
+
+// El formulario de receta en bruto tiene escrito nombre, personas, tiempo, algún ingrediente
+// (nombre, cantidad o unidad) o preparación: lo que "Rellenar" sustituiría (C-11, C-12)
+function formHasWebFields(raw) {
+  const written = (value) => Boolean((value || '').trim());
+  return written(raw.name) || written(raw.persons) || written(raw.time) || written(raw.recipe)
+    || raw.rows.some((row) => !isIngredientRowEmpty(row));
+}
+
+// Textos de una propiedad de la web: texto (también separado por comas) o lista de textos
+function webTextList(value) {
+  const items = Array.isArray(value) ? value : [value];
+  return items.filter((item) => typeof item === 'string').flatMap((item) => item.split(','))
+    .map((item) => cleanWebText(item)).filter(Boolean);
+}
+
+// Etiquetas del formulario más las de recipeCategory y recipeCuisine, en ese orden: con la
+// forma usada, sin repetidas, hasta 10 y sin las de más de 30 caracteres; keywords, nunca (C-36)
+function webTags(recipe, { used, tags }) {
+  let result = tags;
+  for (const tag of [...webTextList(recipe.recipeCategory), ...webTextList(recipe.recipeCuisine)]) {
+    if (Array.from(cleanIngredientName(tag)).length > MAX_TAG_LENGTH || result.length >= MAX_TAGS) continue;
+    result = addTag(result, tag, used).tags;
+  }
+  return result;
+}
+
+// Los 100 primeros pasos (líneas "n. …"; las "# …" no cuentan) sin las secciones que quedan
+// vacías al final, y si había más (D-24)
+function firstWebSteps(lines) {
+  const kept = [];
+  let steps = 0;
+  for (const line of lines) {
+    if (!line.startsWith('# ')) steps++;
+    if (steps > WEB_MAX_ITEMS) break;
+    kept.push(line);
+  }
+  while (kept.length && kept[kept.length - 1].startsWith('# ')) kept.pop();
+  return { lines: kept, over: steps > WEB_MAX_ITEMS };
+}
+
+// Campos del formulario de receta desde la receta de la web, o null si no tiene nombre o
+// ningún ingrediente. has: qué propiedades trae (C-13); over: si había más de 100 (C-59).
+// names: los nombres vuestros (C-32); usedTags y tags: los de C-36
+function webRecipeFields(recipe, { names, usedTags, tags }) {
+  if (!recipe || typeof recipe !== 'object') return null;
+  const nombre = cleanWebText(recipe.name, 200);
+  const lines = Array.isArray(recipe.recipeIngredient) ? recipe.recipeIngredient : [recipe.recipeIngredient];
+  const parsed = lines.map(parseWebIngredient).filter(Boolean);
+  if (!nombre || !parsed.length) return null;
+  const ingredientes = parsed.slice(0, WEB_MAX_ITEMS).map((item) => {
+    const own = ownIngredientName(item.nombre, names);
+    return { nombre: own.nombre, cantidad: item.cantidad, unidad: item.unidad, sugerencia: own.sugerencia };
+  });
+  const steps = firstWebSteps(webSteps(recipe.recipeInstructions));
+  const has = (key) => recipe[key] !== undefined && recipe[key] !== null;
+  return {
+    nombre,
+    personas: webPersons(recipe.recipeYield),
+    tiempo: webMinutes(recipe),
+    ingredientes,
+    preparacion: steps.lines.join('\n'),
+    etiquetas: webTags(recipe, { used: usedTags, tags }),
+    has: { personas: has('recipeYield'), tiempo: ['totalTime', 'prepTime', 'cookTime'].some(has), preparacion: has('recipeInstructions') },
+    over: { ingredients: parsed.length > WEB_MAX_ITEMS, steps: steps.over },
+  };
+}
+
+// Aviso de C-59 antes de rellenar, o null si todo entra
+function webOverText(over) {
+  const parts = [over.ingredients && 'más de 100 ingredientes', over.steps && 'más de 100 pasos'].filter(Boolean);
+  return parts.length ? `La web trae ${parts.join(' y ')}; solo entran los 100 primeros.` : null;
+}
+
+const WEB_NO_RECIPE_TEXT = 'Esta web no trae la receta en un formato que la app entienda.';
+const WEB_LATE_TEXT = 'La web no ha respondido. Prueba otra vez o cópiala a mano.';
+
+// Mensaje de lo que devuelve la función (D-16): { text, copy } (copy: "Copiar a mano" en la
+// ventana) o null si llegó una receta que se entiende. outcome: { timedOut } | { error } | { data };
+// place: 'dialog' (ventana) o 'form' (formulario) (C-38, C-40, C-42)
+function webRecipeMessage(outcome, place) {
+  const inDialog = place === 'dialog';
+  const message = (text, copy) => ({ text, copy: inDialog && copy });
+  if (outcome.timedOut || outcome.data?.error === 'no_responde') return message(WEB_LATE_TEXT, true);
+  if (outcome.error) {
+    const { name, context } = outcome.error;
+    if (name === 'FunctionsFetchError') return message('No hay conexión con el servidor. Revisa tu conexión a internet.', false);
+    if (name === 'FunctionsHttpError' && context?.status === 401) {
+      return message('Tu sesión ha caducado o no tienes permiso. Cierra sesión y vuelve a entrar.', false);
+    }
+    return message('Ha ocurrido un error inesperado. Inténtalo de nuevo.', false);
+  }
+  const usable = webRecipeFields(outcome.data?.receta, { names: [], usedTags: [], tags: [] });
+  if (usable) return null;
+  return message(inDialog ? WEB_NO_RECIPE_TEXT + ' Puedes copiarla a mano.' : WEB_NO_RECIPE_TEXT, true);
+}
+
 if (typeof module !== 'undefined') {
   module.exports = {
     MEAL_TYPES, UNITS, UNIT_PLURALS, INGREDIENT_UNITS, ARTICLE_UNITS,
@@ -3218,5 +3345,7 @@ if (typeof module !== 'undefined') {
     tourSteps, tourCounter, tourMealDates, bubblePosition, tourKeyAction,
     formatBlocks, inlineSpans, minimalEdit, toggleInline, toggleLinePrefix, enterEdit,
     cleanWebText, webPersons, isoMinutes, webMinutes, webSteps, parseWebIngredient, ownIngredientName,
+    WEB_LINK_ERROR, FILL_LINK_ERROR, WEB_REPLACE_TEXT, isWebLink, linkKey, recipeWithLink, webSameLinkText,
+    formHasWebFields, webTags, webRecipeFields, webOverText, webRecipeMessage,
   };
 }
