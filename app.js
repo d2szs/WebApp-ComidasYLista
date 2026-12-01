@@ -1960,6 +1960,7 @@ async function deleteRecipe(recipe) {
 const recipeForm = {
   dish: null, id: null, version: null, tags: [], tagTyped: false,
   stars: null, starsTouched: false, saving: false, opened: 0, source: null,
+  filling: false, // 036: "Rellenar" esperando a la web (C-8)
 };
 
 // El plato de dish-template, sin leyenda, con "Tiempo (min)" tras "Personas" y "Notas o
@@ -1972,12 +1973,28 @@ function buildRecipeDish() {
   dish.persons.closest('.field').after($('recipe-form-time-field'));
   dish.recipe.closest('.field').after($('recipe-form-notes-field'));
   dish.time = $('recipe-form-time'); // markRecipeInvalid lo busca como 'time'
+  // 036 C-6, D-14: "Rellenar" en la fila de "Referencia", solo en el formulario de receta
+  const fill = document.createElement('button');
+  fill.type = 'button';
+  fill.id = 'recipe-fill';
+  fill.className = 'btn dish-fill-button';
+  fill.textContent = 'Rellenar';
+  dish.reference.after(fill);
   return dish;
 }
 
-// "Guardar", desactivado sin red y mientras se guarda (C-22, C-34)
+// "Guardar", desactivado sin red y mientras se guarda (C-22, C-34); con él, "Rellenar"
 function refreshRecipeSave() {
   $('recipe-save').disabled = state.offline || recipeForm.saving;
+  refreshRecipeFill();
+}
+
+// "Rellenar": desactivado sin red; mientras trae, "Trayendo…" desactivado (036 C-8, C-37)
+function refreshRecipeFill() {
+  const fill = $('recipe-fill');
+  if (!fill) return;
+  fill.disabled = state.offline || recipeForm.filling;
+  fill.textContent = recipeForm.filling ? 'Trayendo…' : 'Rellenar';
 }
 
 function showRecipeFormError(text) {
@@ -2037,6 +2054,146 @@ function openRecipeForm(recipe = null, dish = null, source = null) {
   $('recipe-dialog').showModal();
 }
 
+// ===== Traer una receta de una web (036) =====
+const WEB_RECIPE_TIMEOUT = 15000; // C-40: la función responde antes, a los 12 s (C-44)
+
+// La petición en curso a traer-receta: su número y su AbortController (D-16)
+const webFetch = { count: 0, controller: null };
+
+// Corta la petición en curso: lo que llegue después se ignora (C-9)
+function abortWebFetch() {
+  webFetch.controller?.abort();
+  webFetch.controller = null;
+  webFetch.count++;
+}
+
+// Llama a la función con plazo de 15 s. Devuelve { recipe } (la receta de la web, sin
+// convertir) o { message } (webRecipeMessage); null si se canceló entre medias o se cerró la
+// sesión. Nunca toca el estado de red ni el modo copia (C-40, C-42, D-16)
+async function fetchWebRecipe(url, place) {
+  abortWebFetch();
+  const id = webFetch.count;
+  const controller = new AbortController();
+  webFetch.controller = controller;
+  let timedOut = false;
+  let timer;
+  const clock = new Promise((resolve) => {
+    timer = setTimeout(() => { timedOut = true; controller.abort(); resolve(null); }, WEB_RECIPE_TIMEOUT);
+  });
+  let outcome;
+  try {
+    const call = client.functions.invoke('traer-receta', { body: { url }, signal: controller.signal });
+    const result = await Promise.race([call, clock]);
+    outcome = timedOut ? { timedOut } : result.error ? { error: result.error } : { data: result.data };
+  } catch (error) {
+    outcome = timedOut ? { timedOut } : { error };
+  }
+  clearTimeout(timer);
+  if (id !== webFetch.count || !sessionActive) return null; // C-9
+  webFetch.controller = null;
+  const message = webRecipeMessage(outcome, place);
+  return message ? { message } : { recipe: outcome.data.receta };
+}
+
+// Nombres vuestros (D-13): artículos de las dos listas y, después, los de comidas y recetas
+function ownNames() {
+  return [...listState.items.map((item) => item.nombre), ...suggestionMealNames()];
+}
+
+// Los campos de la receta de la web, para el formulario (C-19 a C-36)
+function webFields(recipe) {
+  return webRecipeFields(recipe, {
+    names: ownNames(), usedTags: usedTags(recipeState.items), tags: recipeForm.tags,
+  });
+}
+
+// El formulario de receta sigue siendo el que se abrió con ese número (D-16, C-56)
+function sameRecipeForm(opened) {
+  return sessionActive && opened === recipeForm.opened && $('recipe-dialog').open;
+}
+
+// "Rellenar": valida "Referencia", trae, avisa de los topes, pregunta si hay algo escrito y
+// rellena; nunca guarda (C-7, C-8, C-11 a C-14, C-18, C-38, C-40, C-42, C-56, C-59, C-60)
+async function fillFromReference() {
+  if (state.offline || recipeForm.filling) return; // C-37
+  const { dish } = recipeForm;
+  const url = dish.reference.value.trim();
+  showRecipeFormError('');
+  dish.reference.classList.remove('invalid-field');
+  if (!isWebLink(url)) {
+    dish.reference.classList.add('invalid-field');
+    return showRecipeFormError(FILL_LINK_ERROR);
+  }
+  const opened = recipeForm.opened;
+  recipeForm.filling = true;
+  refreshRecipeFill();
+  const result = await fetchWebRecipe(url, 'form');
+  if (!result || !sameRecipeForm(opened)) return; // C-9: lo apaga el cierre del formulario
+  recipeForm.filling = false;
+  refreshRecipeFill();
+  if (result.message) return showRecipeFormError(result.message.text); // C-38, C-40, C-42
+  await modalsClosed(); // C-56: primero, la confirmación que hubiera abierta
+  if (!sameRecipeForm(opened)) return;
+  const fields = webFields(result.recipe);
+  const over = webOverText(fields.over);
+  if (over && (!(await askConfirm(over, 'Seguir')) || !sameRecipeForm(opened))) return; // C-59, C-60
+  // C-12: lo escrito se mira ahora, al llegar, no al pulsar
+  if (formHasWebFields(readRecipeForm())) {
+    if (!(await askConfirm(WEB_REPLACE_TEXT, 'Sustituir')) || !sameRecipeForm(opened)) return;
+    // Lo escrito mientras se confirmaba también se sustituye: se convierte de nuevo con las
+    // etiquetas de ahora (C-36)
+    applyWebFields(webFields(result.recipe));
+  } else {
+    applyWebFields(fields);
+  }
+}
+
+// Pone en el formulario lo que trae la web: nombre, ingredientes y etiquetas siempre; personas,
+// tiempo y preparación si la web tiene su propiedad, aunque salgan vacíos. Notas, estrellas y
+// "Referencia", como estaban (C-11, C-13, C-36, C-55)
+function applyWebFields(fields) {
+  const { dish } = recipeForm;
+  dish.name.value = fields.nombre;
+  if (fields.has.personas) dish.persons.value = String(fields.personas ?? '');
+  if (fields.has.tiempo) $('recipe-form-time').value = fields.tiempo ?? '';
+  if (fields.has.preparacion) dish.recipe.value = fields.preparacion;
+  dish.ingredients.querySelectorAll('.ingredient-name').forEach((name) => nameObserver.unobserve(name));
+  dish.ingredients.replaceChildren();
+  for (const ingredient of fields.ingredientes) {
+    addIngredient(dish, ingredient);
+    if (ingredient.sugerencia) showOwnName(dish.ingredients.lastElementChild, ingredient.sugerencia);
+  }
+  recipeForm.tags = fields.etiquetas;
+  renderRecipeFormTags();
+  clearRecipeMarks();
+  showRecipeFormError('');
+  dish.name.focus();
+}
+
+// "¿Usar «Cebolla»?" bajo la fila (C-33): tocarlo pone ese nombre (cantidad y unidad no
+// cambian); escribir o borrar en el nombre lo quita (C-34, C-35, D-13)
+function showOwnName(row, own) {
+  const button = row.querySelector('.ingredient-own-name');
+  const name = row.querySelector('.ingredient-name');
+  button.textContent = `¿Usar «${own}»?`;
+  button.hidden = false;
+  button.addEventListener('click', () => {
+    name.value = own;
+    fitNameHeight(name);
+    button.remove();
+    name.focus();
+  }, { once: true });
+  name.addEventListener('input', () => button.remove(), { once: true });
+}
+
+// Al cerrar el formulario, lo que esté trayendo se corta (C-9, D-16)
+function onRecipeDialogClose() {
+  if (!recipeForm.filling) return;
+  abortWebFetch();
+  recipeForm.filling = false;
+  refreshRecipeFill();
+}
+
 // El formulario en bruto, para validateRecipeForm
 function readRecipeForm() {
   return {
@@ -2053,6 +2210,8 @@ function readRecipeForm() {
 async function saveRecipe(event) {
   event.preventDefault();
   if (state.offline || recipeForm.saving) return; // C-34
+  // 036 C-35: al guardar, las sugerencias "¿Usar «…»?" se quitan sin aplicarse
+  recipeForm.dish.ingredients.querySelectorAll('.ingredient-own-name').forEach((button) => button.remove());
   showRecipeFormError('');
   clearRecipeMarks();
   const { data, error, invalid } = validateRecipeForm(readRecipeForm());
@@ -6413,6 +6572,8 @@ function bindEvents() {
   setupRecipeTags(); // C-20
   setupRecipeFormStars(); // C-21
   $('recipe-cancel').addEventListener('click', () => $('recipe-dialog').close()); // C-22
+  $('recipe-fill').addEventListener('click', fillFromReference); // 036 C-6
+  $('recipe-dialog').addEventListener('close', onRecipeDialogClose); // 036 C-9
   $('recipe-form').addEventListener('submit', saveRecipe);
   $('add-article-button').addEventListener('click', () => { if (!state.offline) openArticleForm(); }); // 011 RF-10
   $('finish-button').addEventListener('click', finishShopping);
