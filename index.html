@@ -686,10 +686,14 @@
         <span class="dish-recipe-label">Receta</span>
         <textarea class="dish-recipe" rows="4"></textarea>
       </div>
-      <label class="field">
+      <!-- div, no label: el formulario de receta pone "Rellenar" en la fila y su texto no
+           debe entrar en el nombre del campo (036 D-14) -->
+      <div class="field dish-reference-field">
         <span>Referencia (enlace web)</span>
-        <input type="url" class="dish-reference" placeholder="https://…">
-      </label>
+        <div class="dish-reference-row">
+          <input type="url" class="dish-reference" placeholder="https://…" aria-label="Referencia (enlace web)">
+        </div>
+      </div>
     </fieldset>
   </template>
 

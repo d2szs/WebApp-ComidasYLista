@@ -140,6 +140,9 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--color-prima
 /* 030 D-10: fila del nombre del plato (luego, con "Recetas" a la derecha) y sus sugerencias */
 .dish-name-row { display: flex; gap: 0.5rem; align-items: stretch; }
 .dish-name-row .dish-name { flex: 1 1 auto; min-width: 0; }
+/* 036 D-14: fila de "Referencia" (en el formulario de receta, con "Rellenar" a la derecha) */
+.dish-reference-row { display: flex; gap: 0.5rem; align-items: stretch; }
+.dish-reference-row .dish-reference { flex: 1 1 auto; min-width: 0; }
 .recipe-suggestions .suggestion + .suggestion { border-top: 1px solid var(--color-border); }
 .recipe-suggestions [aria-selected="true"] { background: var(--color-marked); } /* C-4 */
 .recipe-suggestions .recipe-suggestion { display: flex; gap: 0.75rem; align-items: baseline; justify-content: space-between; }
