@@ -2595,6 +2595,8 @@ function tourSteps(ids, { built, hasMealDate, hasRecipes, hasCounts }) {
     order: hasRecipes,
     news: true,
     formatText: true,
+    webRecipe: true, // 036 T10: sin recetas ni red, también
+    fillRecipe: true,
   };
   return ids.filter((id) => built.has(id) && possible[id] === true);
 }

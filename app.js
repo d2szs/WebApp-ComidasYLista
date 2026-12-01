@@ -4649,19 +4649,22 @@ const TOUR_STEPS = {
     target: () => (currentScreen === 'recipes' && !recipeState.openId ? $('recipe-order').closest('.recipe-filter-row') : null),
   },
   formatText: { // 035 C-28, D-10: "Añadir receta" vacío, también sin red ("Guardar" desactivado)
-    prepare() {
-      showAppScreen('recipes', { remember: false });
-      fillRecipeForm();
-      recipeForm.source = null;
-      recipeForm.opened++;
-      refreshRecipeSave();
-      $('recipe-dialog').showModal();
-      tourState.opened.recipeForm = true;
-      $('recipe-dialog').scrollTop = 0;
-      return true;
-    },
+    prepare: () => openTourRecipeForm(),
     // La barra de "Preparación"
     target: () => ($('recipe-dialog').open ? recipeForm.dish.recipe.previousElementSibling : null),
+  },
+  webRecipe: { // 036 C-49: la lista de Recetas, aunque esté vacía o sin red ("Desde una web" desactivado)
+    prepare() {
+      showTourRecipes();
+      renderRecipes();
+      window.scrollTo(0, 0);
+      return true;
+    },
+    target: () => (currentScreen === 'recipes' ? $('web-recipe-button') : null),
+  },
+  fillRecipe: { // 036 C-49: como formatText; sin red, "Rellenar" desactivado
+    prepare: () => openTourRecipeForm(),
+    target: () => ($('recipe-dialog').open ? $('recipe-fill') : null),
   },
   news: {
     prepare() {
@@ -4679,6 +4682,19 @@ const TOUR_BUILT = new Set(Object.keys(TOUR_STEPS));
 function showTourRecipes() {
   showAppScreen('recipes', { remember: false });
   resetRecipeFilters(); // también si ya estaba en Recetas; solo lee el orden guardado
+}
+
+// "Añadir receta" vacío, sin guardar nada; el tour lo cierra al salir (035 D-10, 036 C-49)
+function openTourRecipeForm() {
+  showAppScreen('recipes', { remember: false });
+  fillRecipeForm();
+  recipeForm.source = null;
+  recipeForm.opened++;
+  refreshRecipeSave();
+  $('recipe-dialog').showModal();
+  tourState.opened.recipeForm = true;
+  $('recipe-dialog').scrollTop = 0;
+  return true;
 }
 
 // Pasos 3 y 4: abre la primera receta de esa lista y guarda su id (D-11); sin recetas, false
