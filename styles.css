@@ -1157,13 +1157,14 @@ body.dragging, body.dragging * { cursor: grabbing; }
 .ingredient-suggestions { grid-column: 1 / -1; grid-row: 2; margin: 0; }
 .ingredient-suggestions .suggestion + .suggestion { border-top: 1px solid var(--color-border); }
 .ingredient-suggestions [aria-selected="true"] { background: var(--color-marked); } /* C-11 */
-/* 036 C-33, D-13: "¿Usar «…»?" bajo el nombre (en móvil, antes de cantidad y unidad); nunca
+/* 036 C-33, D-13: botón pequeño "¿Usar «…»?" bajo el nombre (en móvil, antes de cantidad y unidad); nunca
    a la vez que la lista de sugerencias (escribir en el nombre lo quita) */
 .ingredient-own-name {
   grid-column: 1 / -1;
   grid-row: 2;
   justify-self: start;
-  padding-inline: 0;
+  padding: 0.3rem 0.7rem;
+  font-size: var(--text-small);
   text-align: left;
   overflow-wrap: anywhere;
 }
