@@ -308,7 +308,11 @@
 
     <button type="button" id="add-button" class="btn btn-primary btn-floating">+ Añadir comida</button>
     <button type="button" id="add-article-button" class="btn btn-primary btn-floating">+ Añadir artículo</button>
-    <button type="button" id="add-recipe-button" class="btn btn-primary btn-floating">+ Añadir receta</button>
+    <!-- 036 C-1, D-15: los dos flotantes de Recetas, en una fila -->
+    <div id="recipe-actions" class="floating-row">
+      <button type="button" id="web-recipe-button" class="btn btn-floating btn-floating-secondary">Desde una web</button>
+      <button type="button" id="add-recipe-button" class="btn btn-primary btn-floating">+ Añadir receta</button>
+    </div>
   </section>
 
   <!-- Formulario de receta (026 C-17 a C-23, D-18): el plato sale de dish-template; tiempo y
@@ -556,6 +560,24 @@
       <div class="dialog-buttons">
         <button type="button" id="ingredients-cancel" class="btn">Cancelar</button>
         <button type="submit" id="ingredients-add" class="btn btn-primary" disabled>Añadir (0)</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- 036 C-2 a C-5, C-15 a C-17, C-38 a C-40, C-53, D-20: traer una receta de una web -->
+  <dialog id="web-dialog" class="dialog dialog-small web-dialog" aria-labelledby="web-title">
+    <form id="web-form" novalidate>
+      <h2 id="web-title" class="web-title">Traer una receta de una web</h2>
+      <label class="field">
+        <span>Enlace de la receta</span>
+        <input type="url" id="web-link" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" enterkeyhint="go">
+      </label>
+      <p id="web-message" class="error-message web-message" role="alert" hidden></p>
+      <div class="dialog-buttons web-buttons">
+        <button type="button" id="web-cancel" class="btn">Cancelar</button>
+        <button type="button" id="web-view" class="btn" hidden>Ver la receta</button>
+        <button type="button" id="web-copy" class="btn btn-primary" hidden>Copiar a mano</button>
+        <button type="submit" id="web-fetch" class="btn btn-primary">Traer</button>
       </div>
     </form>
   </dialog>

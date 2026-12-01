@@ -684,6 +684,7 @@ function closeDialogs() {
   closeRecover(); // 022 C-12
   closeArticleForm(); // 007 CL-8
   if ($('recipe-dialog').open) $('recipe-dialog').close(); // 026 C-37
+  closeWebDialog(); // 036 C-45
   closeTagDialog(); // 028 C-37
   if (reviewState.open) closeReview(); // 009 CL-5
   searchState.query = ''; // 023 C-28, D-9: se olvida la búsqueda guardada
@@ -1247,9 +1248,10 @@ function resumeSyncNotice() {
 // "Cerrar sesión", "Editar" y los campos de los formularios no cambian (RF-11, RF-19, CL-6)
 function applyWriteControls() {
   // 021 C-13: en el campo rápido se sigue escribiendo; solo [+] se desactiva
-  for (const id of ['add-button', 'add-article-button', 'add-recipe-button', 'quick-add-button', 'article-delete']) {
-    $(id).disabled = state.offline;
+  for (const id of ['add-button', 'add-article-button', 'add-recipe-button', 'web-recipe-button', 'quick-add-button', 'article-delete']) {
+    $(id).disabled = state.offline; // 036 C-37: también "Desde una web"
   }
+  refreshWebButtons(); // 036 C-37
   refreshExistsButtons(); // 021 C-13
   refreshRecoverButtons(); // 022 C-11
   $('article-save').disabled = state.offline || articleForm.saving;
@@ -2100,10 +2102,11 @@ function ownNames() {
   return [...listState.items.map((item) => item.nombre), ...suggestionMealNames()];
 }
 
-// Los campos de la receta de la web, para el formulario (C-19 a C-36)
-function webFields(recipe) {
+// Los campos de la receta de la web, para el formulario (C-19 a C-36); tags: las etiquetas que
+// ya tiene el formulario (ninguna, si se abre desde "Desde una web")
+function webFields(recipe, tags = recipeForm.tags) {
   return webRecipeFields(recipe, {
-    names: ownNames(), usedTags: usedTags(recipeState.items), tags: recipeForm.tags,
+    names: ownNames(), usedTags: usedTags(recipeState.items), tags,
   });
 }
 
@@ -2192,6 +2195,110 @@ function onRecipeDialogClose() {
   abortWebFetch();
   recipeForm.filling = false;
   refreshRecipeFill();
+}
+
+// ===== Ventana "Desde una web" (036 D-20) =====
+// mode: 'form' (Cancelar y Traer), 'same' (web ya traída: Ver la receta y Traer igualmente) o
+// 'copy' (sin receta o sin respuesta: Copiar a mano); recipeId: la del aviso de C-15
+const webDialog = { mode: 'form', recipeId: null, fetching: false };
+
+// Botones según el modo; sin red, "Traer" y "Copiar a mano" desactivados (C-8, C-37)
+function refreshWebButtons() {
+  const { mode, fetching } = webDialog;
+  const fetch = $('web-fetch');
+  fetch.hidden = mode === 'copy';
+  fetch.disabled = state.offline || fetching;
+  fetch.textContent = fetching ? 'Trayendo…' : mode === 'same' ? 'Traer igualmente' : 'Traer';
+  $('web-view').hidden = mode !== 'same';
+  $('web-copy').hidden = mode !== 'copy';
+  $('web-copy').disabled = state.offline;
+}
+
+// Aviso bajo el campo (vacío: sin aviso) y el modo de sus botones
+function showWebMessage(text, mode = 'form') {
+  webDialog.mode = mode;
+  $('web-message').textContent = text; // I-9: como texto
+  $('web-message').hidden = !text;
+  refreshWebButtons();
+}
+
+// "Desde una web": la ventana con el campo vacío y con el foco; sin red, nada (C-2, C-37)
+function openWebDialog() {
+  if (state.offline) return;
+  if (webDialog.fetching) abortWebFetch(); // C-9: lo de antes no llega a la ventana nueva
+  webDialog.recipeId = null;
+  webDialog.fetching = false;
+  $('web-link').value = '';
+  showWebMessage('');
+  $('web-dialog').showModal(); // I-12: encima de todo (C-45)
+  $('web-link').focus();
+}
+
+function closeWebDialog() {
+  if ($('web-dialog').open) $('web-dialog').close();
+}
+
+// Al cerrarse por cualquier camino (Cancelar, Esc, sesión), lo que esté trayendo se corta (C-9)
+// (el evento llega después: si ya se ha vuelto a abrir, la petición es de la nueva y sigue)
+function onWebDialogClose() {
+  if (!webDialog.fetching || $('web-dialog').open) return;
+  abortWebFetch();
+  webDialog.fetching = false;
+  refreshWebButtons();
+}
+
+// Escribir en el campo quita el aviso y vuelve a "Cancelar" y "Traer" (C-53)
+function onWebLinkInput() {
+  if (webDialog.mode !== 'form' || !$('web-message').hidden) showWebMessage('');
+}
+
+// "Traer" o Intro: valida, avisa de la web ya traída (salvo "Traer igualmente"), trae y abre
+// "Añadir receta" relleno con el enlace en "Referencia" (C-4, C-5, C-8, C-10, C-15, C-17, C-58 a C-60)
+async function submitWebDialog(event) {
+  event.preventDefault();
+  if (state.offline || webDialog.fetching || webDialog.mode === 'copy') return;
+  const url = $('web-link').value.trim();
+  if (!isWebLink(url)) return showWebMessage(WEB_LINK_ERROR);
+  if (webDialog.mode !== 'same') {
+    const same = recipeWithLink(url, recipeState.items);
+    if (same) {
+      webDialog.recipeId = same.id;
+      return showWebMessage(webSameLinkText(same.nombre), 'same');
+    }
+  }
+  showWebMessage('');
+  webDialog.fetching = true;
+  refreshWebButtons();
+  const result = await fetchWebRecipe(url, 'dialog');
+  if (!result || !$('web-dialog').open) return; // C-9: lo apaga el cierre de la ventana
+  webDialog.fetching = false;
+  if (result.message) return showWebMessage(result.message.text, result.message.copy ? 'copy' : 'form'); // C-38, C-40, C-42
+  refreshWebButtons();
+  const fields = webFields(result.recipe, []);
+  const over = webOverText(fields.over);
+  if (over && !(await askConfirm(over, 'Seguir'))) return; // C-60: la ventana sigue con su enlace
+  if (!sessionActive || !$('web-dialog').open || state.offline) return;
+  closeWebDialog();
+  openRecipeForm();
+  recipeForm.dish.reference.value = url; // C-10: sin espacios en los extremos
+  applyWebFields(fields);
+}
+
+// "Ver la receta": su detalle, si sigue cargada (C-16, C-57)
+function viewWebRecipe() {
+  const recipe = recipeState.items.find((item) => item.id === webDialog.recipeId);
+  if (!recipe) return showWebMessage(RECIPE_GONE_MESSAGE);
+  closeWebDialog();
+  openRecipe(recipe.id);
+}
+
+// "Copiar a mano": "Añadir receta" vacío con solo "Referencia" (C-39)
+function copyWebRecipe() {
+  if (state.offline) return;
+  const url = $('web-link').value.trim();
+  closeWebDialog();
+  openRecipeForm();
+  recipeForm.dish.reference.value = url;
 }
 
 // El formulario en bruto, para validateRecipeForm
@@ -6565,6 +6672,13 @@ function bindEvents() {
   $('recipe-time').addEventListener('change', onRecipeTime); // C-9
   $('recipe-order').addEventListener('change', onRecipeOrder); // C-11, C-41
   $('add-recipe-button').addEventListener('click', () => openRecipeForm()); // C-17
+  $('web-recipe-button').addEventListener('click', openWebDialog); // 036 C-2
+  $('web-form').addEventListener('submit', submitWebDialog); // 036 C-4
+  $('web-link').addEventListener('input', onWebLinkInput); // 036 C-53
+  $('web-cancel').addEventListener('click', closeWebDialog); // 036 C-3
+  $('web-view').addEventListener('click', viewWebRecipe); // 036 C-16
+  $('web-copy').addEventListener('click', copyWebRecipe); // 036 C-39
+  $('web-dialog').addEventListener('close', onWebDialogClose); // 036 C-9
   setupRecipePicker(); // 030 C-11
   setupPlanner(); // 032 C-10
   recipeForm.dish = buildRecipeDish();

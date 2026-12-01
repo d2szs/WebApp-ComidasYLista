@@ -110,6 +110,20 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--color-prima
 }
 /* Sin red (011 RF-10, D-7): sin sombra, para que se vea apagado sobre el calendario */
 .btn-floating:disabled { box-shadow: none; }
+/* 036 C-1, D-15: los dos flotantes de Recetas en una fila fija, nunca partidos en dos líneas */
+.floating-row {
+  position: fixed;
+  right: var(--space);
+  bottom: var(--space);
+  display: flex;
+  gap: calc(var(--space) / 2);
+  z-index: 10;
+}
+.floating-row .btn-floating { position: static; white-space: nowrap; }
+.btn-floating-secondary { border-color: var(--color-primary); color: var(--color-primary); }
+@media (max-width: 399.98px) {
+  .floating-row .btn-floating { padding-left: 0.9rem; padding-right: 0.9rem; }
+}
 
 /* ===== Pantallas ===== */
 .screen-centered {
@@ -466,7 +480,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--color-prima
 #screen-app:not([data-screen="meals"]) #add-button,
 #screen-app:not([data-screen="list"]) #shopping,
 #screen-app:not([data-screen="list"]) #add-article-button,
-#screen-app:not([data-screen="recipes"]) #add-recipe-button,
+#screen-app:not([data-screen="recipes"]) #recipe-actions,
 #screen-app:not([data-screen="recipes"]) #recipes,
 #screen-app:not([data-screen="settings"]) #settings { display: none; } /* 026 C-2; 028 C-2 */
 
@@ -943,7 +957,7 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--color-prima
   }
   .screen-button { flex: 1 1 0; flex-direction: column; justify-content: center; gap: 0.1rem; padding: 0.2rem; }
   .screen-label { font-size: var(--text-small); }
-  #screen-app .btn-floating { bottom: calc(var(--screen-bar-height) + var(--space)); }
+  #screen-app .btn-floating, #screen-app .floating-row { bottom: calc(var(--screen-bar-height) + var(--space)); }
   .calendar, .shopping, .recipes, .settings { padding-bottom: calc(var(--screen-bar-height) + 6rem); }
 }
 
@@ -1088,6 +1102,10 @@ body.dragging, body.dragging * { cursor: grabbing; }
 .dialog-buttons { display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: var(--space); }
 /* 021 C-8, C-15: si no caben en una línea, pasan a otra, alineados a la derecha */
 .exists-buttons { flex-wrap: wrap; }
+/* 036 C-46, D-20: botones en otra línea si no caben, alineados a la derecha; enlace y aviso partidos */
+.web-title { margin: 0 0 var(--space); font-size: var(--text-large); }
+.web-buttons { flex-wrap: wrap; }
+.web-message { overflow-wrap: anywhere; }
 /* 022 C-13: un nombre largo pasa a varias líneas; campos y botones de al menos 40 × 40 px */
 .recover-title { overflow-wrap: anywhere; }
 .recover-dialog input, .recover-dialog select, .recover-dialog .btn { min-height: 2.5rem; min-width: 2.5rem; }
