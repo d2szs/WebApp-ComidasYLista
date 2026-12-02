@@ -1162,6 +1162,23 @@ body.dragging, body.dragging * { cursor: grabbing; }
 .recipe-dish { margin: 0; padding: 0; border: none; min-width: 0; }
 .recipe-dish .dish-title { display: none; }
 .recipe-form-time { width: 4rem; }
+/* 037 C-2, D-6: "Por ración", dos casillas por línea y, desde 768 px, las cuatro; min-width: 0
+   porque un fieldset no encoge por debajo de su contenido */
+.recipe-form-nutrition {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  column-gap: var(--ingredient-gap);
+  min-width: 0;
+  margin: 0;
+  padding: 0;
+  border: none;
+}
+.recipe-form-nutrition legend { padding: 0; margin-bottom: 0.3rem; font-weight: 600; }
+.recipe-form-nutrition .field { min-width: 0; }
+.recipe-form-nutrition input { width: 100%; min-width: 0; }
+@media (min-width: 768px) {
+  .recipe-form-nutrition { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+}
 .ingredient {
   display: grid;
   grid-template-columns: 1fr 1fr;

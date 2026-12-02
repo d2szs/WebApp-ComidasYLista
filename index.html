@@ -325,6 +325,14 @@
         <span>Tiempo (min)</span>
         <input type="text" id="recipe-form-time" class="recipe-form-time" inputmode="numeric" maxlength="3" autocomplete="off">
       </label>
+      <!-- 037 C-1, D-6: kcal y macros por ración; se coloca tras "Tiempo (min)" al construirlo -->
+      <fieldset id="recipe-form-nutrition" class="recipe-form-nutrition">
+        <legend>Por ración</legend>
+        <label class="field"><span>kcal</span><input type="text" id="recipe-form-kcal" inputmode="numeric" maxlength="10" autocomplete="off"></label>
+        <label class="field"><span>Proteínas (g)</span><input type="text" id="recipe-form-protein" inputmode="decimal" maxlength="10" autocomplete="off"></label>
+        <label class="field"><span>Grasas (g)</span><input type="text" id="recipe-form-fat" inputmode="decimal" maxlength="10" autocomplete="off"></label>
+        <label class="field"><span>Hidratos (g)</span><input type="text" id="recipe-form-carbs" inputmode="decimal" maxlength="10" autocomplete="off"></label>
+      </fieldset>
       <div class="field" id="recipe-form-notes-field">
         <span id="recipe-form-notes-label">Notas o variaciones</span>
         <textarea id="recipe-form-notes" rows="3" aria-labelledby="recipe-form-notes-label"></textarea>

@@ -1965,6 +1965,15 @@ const recipeForm = {
   filling: false, // 036: "Rellenar" esperando a la web (C-8)
 };
 
+// Casillas de "Por ración" (037 D-6): campo del formulario en bruto → columna de recetas
+const NUTRITION_KEYS = { kcal: 'kcal', protein: 'proteinas', fat: 'grasas', carbs: 'hidratos' };
+const NUTRITION_FIELDS = Object.keys(NUTRITION_KEYS);
+
+// Pone en "Por ración" los valores { kcal, proteinas, grasas, hidratos } (vacía lo que no hay)
+function setNutritionFields(values) {
+  for (const field of NUTRITION_FIELDS) $('recipe-form-' + field).value = nutritionValueText(values?.[NUTRITION_KEYS[field]]);
+}
+
 // El plato de dish-template, sin leyenda, con "Tiempo (min)" tras "Personas" y "Notas o
 // variaciones" tras "Preparación" (spec § Cómo se verá; D-18)
 function buildRecipeDish() {
@@ -1973,8 +1982,11 @@ function buildRecipeDish() {
   dish.nameLabel.textContent = 'Nombre de receta *';
   dish.node.querySelector('.dish-recipe-label').textContent = 'Preparación'; // 035 D-9: por su clase
   dish.persons.closest('.field').after($('recipe-form-time-field'));
+  $('recipe-form-time-field').after($('recipe-form-nutrition')); // 037 C-1
   dish.recipe.closest('.field').after($('recipe-form-notes-field'));
   dish.time = $('recipe-form-time'); // markRecipeInvalid lo busca como 'time'
+  // 037 D-6: las casillas de "Por ración", con el nombre del campo de validateRecipeForm
+  for (const field of NUTRITION_FIELDS) dish[field] = $('recipe-form-' + field);
   // 036 C-6, D-14: "Rellenar" en la fila de "Referencia", solo en el formulario de receta
   const fill = document.createElement('button');
   fill.type = 'button';
@@ -2036,6 +2048,7 @@ function fillRecipeForm(recipe = null) {
     receta: recipe.preparacion, referencia: recipe.referencia,
   });
   $('recipe-form-time').value = recipe?.tiempo ?? '';
+  setNutritionFields(recipe); // 037 C-1: vacías al añadir, "12,5" al editar
   $('recipe-form-notes').value = recipe?.notas || '';
   clearRecipeMarks();
   showRecipeFormError('');
@@ -2306,6 +2319,7 @@ function readRecipeForm() {
   return {
     ...readDish(recipeForm.dish),
     time: $('recipe-form-time').value,
+    ...Object.fromEntries(NUTRITION_FIELDS.map((field) => [field, $('recipe-form-' + field).value])), // 037 D-7
     notes: $('recipe-form-notes').value,
     tags: recipeForm.tags,
   };
