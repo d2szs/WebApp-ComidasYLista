@@ -1929,8 +1929,9 @@ function moveErrorMessage(error, online, timedOut) {
 
 // ===== Biblioteca de recetas (026-biblioteca-recetas) =====
 
-// "Ordenar"; la primera, por defecto (C-11, C-41); 'made' y 'forgotten', de la 032 (D-5)
-const RECIPE_ORDERS = ['stars', 'name', 'recent', 'time', 'made', 'forgotten'];
+// "Ordenar"; la primera, por defecto (C-11, C-41); 'made' y 'forgotten', de la 032 (D-5);
+// 'kcal', de la 037 (D-9)
+const RECIPE_ORDERS = ['stars', 'name', 'recent', 'time', 'made', 'forgotten', 'kcal'];
 const RECIPE_TIME_LIMITS = [15, 30, 60]; // "Hasta n min" del filtro "Tiempo" (C-9)
 
 // Media de las estrellas puestas (1 o 2 personas); null si nadie ha puntuado (C-15)
@@ -1945,6 +1946,34 @@ function averageText(average) {
   return average.toFixed(1).replace('.', ',');
 }
 
+// ----- Nutrición por ración (037-kcal-por-racion) -----
+
+// Un valor de la nutrición como número, o null si no hay (clave que falta en una copia o una
+// fila de una versión anterior, vacío o no numérico) (D-8)
+function nutrientValue(recipe, key) {
+  const value = recipe[key] ?? null;
+  if (value === null || value === '') return null;
+  const number = Number(value);
+  return Number.isFinite(number) ? number : null;
+}
+
+// "12,5" o "25": el valor con coma decimal; '' si no hay (C-1, D-8)
+function nutritionValueText(value) {
+  const number = nutrientValue({ value }, 'value');
+  return number === null ? '' : String(number).replace('.', ',');
+}
+
+// Línea del detalle: "450 kcal/ración · P 25 g · G 18 g · H 12,5 g", solo con lo que hay; sin
+// kcal, "Por ración · …"; sin nada, '' (C-9 a C-11)
+function nutritionText(recipe) {
+  const macros = [['proteinas', 'P'], ['grasas', 'G'], ['hidratos', 'H']]
+    .filter(([key]) => nutrientValue(recipe, key) !== null)
+    .map(([key, letter]) => `${letter} ${nutritionValueText(recipe[key])} g`);
+  const kcal = nutrientValue(recipe, 'kcal');
+  if (kcal === null && !macros.length) return '';
+  return [kcal === null ? 'Por ración' : nutritionValueText(kcal) + ' kcal/ración', ...macros].join(' · ');
+}
+
 // Tarjeta de la lista: nombre; "★ 4,5" o "Sin puntuar", y " · 45 min" si tiene tiempo;
 // etiquetas unidas con " · " (C-4). Con contadores y el orden 'made', " · Hecha n veces"; con
 // 'forgotten', " · Última el 20 nov"; sin hechas, " · Nunca hecha" (032 C-8, D-6)
@@ -1952,6 +1981,8 @@ function recipeLine(recipe, { order, counts = null, today } = {}) {
   const average = recipeAverage(recipe);
   const parts = [average === null ? 'Sin puntuar' : '★ ' + averageText(average)];
   if (recipe.tiempo) parts.push(recipe.tiempo + ' min');
+  const kcal = nutrientValue(recipe, 'kcal');
+  if (kcal !== null) parts.push(nutritionValueText(kcal) + ' kcal'); // 037 C-8
   const info = (order === 'made' || order === 'forgotten') ? madeInfo(counts, recipe.id) : null;
   if (info && !info.veces) parts.push('Nunca hecha');
   else if (info && order === 'made') parts.push(info.veces === 1 ? 'Hecha 1 vez' : `Hecha ${info.veces} veces`);
@@ -1993,7 +2024,7 @@ function keptTags(marked, recipes) {
 
 // Copia ordenada: 'stars' (media de mayor a menor, sin puntuar al final), 'name' (A-Z en
 // español), 'recent' (la última añadida primero) o 'time' (de menor a mayor, sin tiempo al
-// final); a igualdad, por nombre (C-11). Con los contadores (032 C-6, C-7): 'made' (más veces
+// final); a igualdad, por nombre (C-11). 'kcal': de menos a más, sin kcal al final (037 C-12). Con los contadores (032 C-6, C-7): 'made' (más veces
 // primero, nunca hechas al final) o 'forgotten' (nunca hechas primero y luego la última más
 // antigua); sin contadores cargados, por nombre (D-2)
 function sortRecipes(recipes, order, counts = null) {
@@ -2020,6 +2051,7 @@ function recipeCompare(order, counts) {
     time: (a, b) => nullsLast(a.tiempo || null, b.tiempo || null),
     made: (a, b) => times(b) - times(a),
     forgotten: (a, b) => (last(a) > last(b)) - (last(a) < last(b)), // nunca hecha: '' va primero
+    kcal: (a, b) => nullsLast(nutrientValue(a, 'kcal'), nutrientValue(b, 'kcal')),
   }[order] || (() => 0);
 }
 
@@ -2109,6 +2141,11 @@ const MAX_TAGS = 10; // etiquetas de una receta (C-42)
 const TAGS_LIMIT_MESSAGE = 'Una receta puede tener 10 etiquetas como mucho.';
 const TIME_ERROR = 'Escribe el tiempo como un número entero de minutos, del 1 al 999.';
 const RECIPE_NAME_ERROR = 'Escribe el nombre de la receta.';
+const KCAL_ERROR = 'Escribe las kcal como un número entero, del 1 al 9999.'; // 037 C-3
+const macroError = (what) => `Escribe ${what} en gramos, del 0 al 999, con un decimal como mucho.`;
+const MACRO_ERRORS = { // 037 C-4
+  protein: macroError('las proteínas'), fat: macroError('las grasas'), carbs: macroError('los hidratos'),
+};
 const RECIPE_CHANGED_MESSAGE = 'Esta receta se ha cambiado desde otro sitio. Cancela y vuelve a abrirla para ver los cambios.'; // C-31
 const RECIPE_GONE_MESSAGE = 'Esta receta ya no existe; puede que la haya borrado la otra persona.'; // C-30, C-32
 const NO_COPY_RECIPES_TEXT = 'Sin recetas guardadas en este dispositivo.'; // C-33
@@ -2147,27 +2184,57 @@ function timeFromField(text) {
   return { tiempo: value };
 }
 
-// Valida el formulario de receta en bruto (los campos de un plato, más time, notes y tags ya
-// limpias): { data } con las claves de la tabla, o { error, invalid }. Orden: nombre, personas,
-// tiempo, ingredientes y referencia (C-18, C-19; D-7)
+// "kcal": { value: n } de 1 a 9999, { value: null } si está vacía o { invalid: true } (037 C-3, D-7)
+function kcalFromField(text) {
+  const clean = (text || '').trim();
+  if (!clean) return { value: null };
+  if (!/^\d{1,4}$/.test(clean) || Number(clean) < 1) return { invalid: true };
+  return { value: Number(clean) };
+}
+
+// Proteínas, grasas o hidratos: gramos de 0 a 999 con coma o punto y un decimal como mucho
+// (037 C-4, C-5, D-7)
+function macroFromField(text) {
+  const clean = (text || '').trim();
+  if (!clean) return { value: null };
+  const value = Number(clean.replace(',', '.'));
+  if (!/^\d{1,3}([.,]\d)?$/.test(clean) || value > 999) return { invalid: true };
+  return { value };
+}
+
+// Valida el formulario de receta en bruto (los campos de un plato, más time, kcal, protein, fat,
+// carbs, notes y tags ya limpias): { data } con las claves de la tabla, o { error, invalid }.
+// Orden: nombre, personas, tiempo, kcal, proteínas, grasas, hidratos, ingredientes y referencia;
+// sale el mensaje del primero y se marcan todos (C-18, C-19; D-7; 037 C-3, C-4, D-7)
 function validateRecipeForm(raw) {
   const dish = validateDish(raw, 0, RECIPE_NAME_ERROR);
   const time = timeFromField(raw.time);
-  if (!dish.error && !time.invalid) {
+  // Campos propios de la receta, entre las personas y los ingredientes, en su orden
+  const own = [
+    { field: 'time', key: 'tiempo', result: { ...time, value: time.tiempo }, error: TIME_ERROR },
+    { field: 'kcal', key: 'kcal', result: kcalFromField(raw.kcal), error: KCAL_ERROR },
+    { field: 'protein', key: 'proteinas', result: macroFromField(raw.protein), error: MACRO_ERRORS.protein },
+    { field: 'fat', key: 'grasas', result: macroFromField(raw.fat), error: MACRO_ERRORS.fat },
+    { field: 'carbs', key: 'hidratos', result: macroFromField(raw.carbs), error: MACRO_ERRORS.carbs },
+  ];
+  const wrong = own.filter((item) => item.result.invalid);
+  if (!dish.error && !wrong.length) {
     const { nombre, personas, ingredientes, receta, referencia } = dish.dish;
+    const values = Object.fromEntries(own.map((item) => [item.key, item.result.value]));
     return { data: {
-      nombre, personas, tiempo: time.tiempo, ingredientes, preparacion: receta,
+      nombre, personas, tiempo: values.tiempo, ingredientes, preparacion: receta,
       notas: raw.notes.trim(), referencia, etiquetas: raw.tags,
+      kcal: values.kcal, proteinas: values.proteinas, grasas: values.grasas, hidratos: values.hidratos,
     } };
   }
   const invalid = dish.invalid || [];
-  // Lo que va antes del tiempo: el nombre del plato (sin fila) y las personas
+  // Lo que va antes de los campos propios: el nombre del plato (sin fila) y las personas
   const before = invalid.filter((item) => item.row === undefined && (item.field === 'name' || item.field === 'persons'));
   const after = invalid.slice(before.length);
-  if (!time.invalid) return dish;
+  if (!wrong.length) return dish;
   return {
-    error: before.length ? dish.error : TIME_ERROR,
-    invalid: [...before, { dish: 0, field: 'time' }, ...after],
+    error: before.length ? dish.error : wrong[0].error,
+    invalid: [...before, ...wrong.map((item) => ({ dish: 0, field: item.field })), ...after],
   };
 }
 
@@ -2179,6 +2246,7 @@ function recipeFromDish(dish) {
     nombre: text(dish.nombre), personas: savedPersons(dish.personas), tiempo: null,
     ingredientes: dishIngredients(dish).map((item) => ({ nombre: item.nombre, cantidad: item.cantidad, unidad: item.unidad })),
     preparacion: text(dish.receta), notas: '', referencia: text(dish.referencia), etiquetas: [],
+    kcal: null, proteinas: null, grasas: null, hidratos: null, // "Por ración" vacía (037 C-6)
   };
 }
 
@@ -2490,6 +2558,16 @@ function plannedText(name, type, isoDate, today) {
 // puntos y los pasos de su tour (D-1). Los textos sirven para cualquier usuario (C-9).
 const NEWS = [
   {
+    version: '6.5',
+    date: '2026-12-05',
+    points: [
+      'Las recetas guardan sus kcal y macros por ración (proteínas, grasas e hidratos): se ven en el detalle, y las kcal también en la lista.',
+      '«Ordenar» › «Menos kcal» pone primero las recetas con menos kcal por ración.',
+      '«Desde una web» y «Rellenar» traen las kcal y los macros si la web los tiene.',
+    ],
+    tour: ['kcalOrder', 'nutrition'],
+  },
+  {
     version: '6.4',
     date: '2026-12-01',
     points: [
@@ -2530,6 +2608,8 @@ const TOUR_PLACES = {
   formatText: 'Recetas › Añadir receta',
   webRecipe: 'Recetas',
   fillRecipe: 'Recetas › Añadir receta',
+  kcalOrder: 'Recetas',
+  nutrition: 'Recetas › Añadir receta',
 };
 
 // Texto del bocadillo de cada paso del tour, que empieza por el sitio (C-9, C-34)
@@ -2543,6 +2623,8 @@ const TOUR_TEXTS = {
   formatText: 'En Recetas, al añadir una receta, estos botones dan formato al texto: pasos numerados, viñetas, subtítulos, negrita y cursiva. También en las notas y en la receta de cada comida.',
   webRecipe: 'En Recetas, «Desde una web» trae una receta pegando su enlace: rellena el formulario para que la revises antes de guardarla.',
   fillRecipe: 'En Recetas, al añadir o editar una receta, «Rellenar» trae lo que dice la web de «Referencia».',
+  kcalOrder: 'En Recetas, «Ordenar» › «Menos kcal» pone primero las recetas con menos kcal por ración.',
+  nutrition: 'En Recetas, al añadir o editar una receta, «Por ración» guarda sus kcal y macros; «Desde una web» y «Rellenar» los traen si la web los tiene.',
 };
 
 const isVersion = (value) => typeof value === 'string' && /^\d+(\.\d+)*$/.test(value);
@@ -3328,6 +3410,7 @@ if (typeof module !== 'undefined') {
     EDGE_SCROLL_MIN_SPEED, EDGE_SCROLL_MAX_SPEED, MOVE_CHANGED_MESSAGE, MOVE_UNCONFIRMED_MESSAGE,
     mealGroup, canDropMeal, movesBeyond, edgeScrollStep, moveParams, moveOutcome, moveErrorMessage, moveUnconfirmed,
     RECIPE_ORDERS, RECIPE_TIME_LIMITS, recipeAverage, averageText, recipeLine, usedTags, filterRecipes,
+    nutritionValueText, nutritionText, KCAL_ERROR, MACRO_ERRORS,
     keptTags, sortRecipes, storedRecipeOrder, userLabel,
     MAX_TAG_LENGTH, MAX_TAGS, TAGS_LIMIT_MESSAGE, TIME_ERROR, RECIPE_NAME_ERROR,
     RECIPE_CHANGED_MESSAGE, RECIPE_GONE_MESSAGE, NO_COPY_RECIPES_TEXT, SEARCH_NO_RECIPES_TEXT,
