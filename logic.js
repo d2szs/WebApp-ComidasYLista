@@ -3265,11 +3265,72 @@ function webSameLinkText(name) {
 }
 
 // El formulario de receta en bruto tiene escrito nombre, personas, tiempo, algún ingrediente
-// (nombre, cantidad o unidad) o preparación: lo que "Rellenar" sustituiría (C-11, C-12)
+// (nombre, cantidad o unidad), preparación o alguna casilla de "Por ración": lo que "Rellenar"
+// sustituiría (C-11, C-12; 037 C-18)
 function formHasWebFields(raw) {
   const written = (value) => Boolean((value || '').trim());
   return written(raw.name) || written(raw.persons) || written(raw.time) || written(raw.recipe)
-    || raw.rows.some((row) => !isIngredientRowEmpty(row));
+    || raw.rows.some((row) => !isIngredientRowEmpty(row))
+    || [raw.kcal, raw.protein, raw.fat, raw.carbs].some(written);
+}
+
+// ----- Nutrición de la web (037-kcal-por-racion D-5) -----
+
+const WEB_KCAL_UNITS = 'kilocalories|calories|calorias|kcals|kcal|cal|kj';
+const WEB_MACRO_UNITS = 'gramos|grams|gram|gr|g';
+const NO_NUTRITION = { kcal: null, proteinas: null, grasas: null, hidratos: null };
+
+// Un valor de la web como número en su unidad: número JSON, o texto "número [unidad [palabras
+// sin cifras]]" sin mayúsculas ni tildes; { value, unit } o null si no se entiende (C-15)
+function webNutrientNumber(value, units) {
+  if (typeof value === 'number') return Number.isFinite(value) ? { value, unit: '' } : null;
+  if (typeof value !== 'string') return null;
+  const text = value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
+  const pattern = new RegExp(`^\\s*(\\d+(?:[.,]\\d+)?)\\s*(?:(${units})\\.?(?:\\s+[a-z ]+)?)?\\.?\\s*$`);
+  const match = text.match(pattern);
+  return match ? { value: Number(match[1].replace(',', '.')), unit: match[2] || '' } : null;
+}
+
+// kcal enteras de 1 a 9999 (kJ ÷ 4,184; "1,200" son miles salvo en kJ) o null (C-14, C-15)
+function webKcal(value) {
+  const text = typeof value === 'string' && !/kj/i.test(value) ? value.replace(/(\d),(\d{3})(?!\d)/g, '$1$2') : value;
+  const number = webNutrientNumber(text, WEB_KCAL_UNITS);
+  if (!number) return null;
+  const kcal = Math.round(number.unit === 'kj' ? number.value / 4.184 : number.value);
+  return kcal >= 1 && kcal <= 9999 ? kcal : null;
+}
+
+// Gramos con un decimal, de 0 a 999, o null (C-14, C-15)
+function webMacro(value) {
+  const number = webNutrientNumber(value, WEB_MACRO_UNITS);
+  if (!number) return null;
+  const grams = Number(number.value.toFixed(1));
+  return grams >= 0 && grams <= 999 ? grams : null;
+}
+
+// servingSize "de 100 g o ml": no es por ración (C-16)
+const isPer100 = (size) => typeof size === 'string'
+  && /^\s*(?:(?:per|por|cada)\s+)?100\s*(?:g|gr|grams?|gramos|ml|millilit(?:er|re)s?|mililitros)\b/i.test(size);
+
+// Nutrición por ración desde la `nutrition` de la web: { kcal, proteinas, grasas, hidratos, has };
+// has: la web la trae, no es "de 100" y se entiende algún valor (C-13 a C-17)
+function webNutrition(nutrition) {
+  const item = Array.isArray(nutrition) ? nutrition[0] : nutrition;
+  if (!item || typeof item !== 'object' || isPer100(item.servingSize)) return { ...NO_NUTRITION, has: false };
+  const values = {
+    kcal: webKcal(item.calories),
+    proteinas: webMacro(item.proteinContent),
+    grasas: webMacro(item.fatContent),
+    hidratos: webMacro(item.carbohydrateContent),
+  };
+  const has = Object.values(values).some((value) => value !== null);
+  return has ? { ...values, has } : { ...NO_NUTRITION, has };
+}
+
+// Qué ponen "Desde una web" y "Sustituir" en "Por ración": las cuatro si la web trae nutrición
+// (aunque alguna quede vacía), o null para dejarlas como estaban (C-19, D-10)
+function webNutritionFields(fields) {
+  return fields.has.nutricion ? { ...fields.nutricion } : null;
 }
 
 // Textos de una propiedad de la web: texto (también separado por comas) o lista de textos
@@ -3319,6 +3380,7 @@ function webRecipeFields(recipe, { names, usedTags, tags }) {
   });
   const steps = firstWebSteps(webSteps(recipe.recipeInstructions));
   const has = (key) => recipe[key] !== undefined && recipe[key] !== null;
+  const { has: hasNutrition, ...nutricion } = webNutrition(recipe.nutrition); // 037 C-13, C-20
   return {
     nombre,
     personas: webPersons(recipe.recipeYield),
@@ -3326,7 +3388,11 @@ function webRecipeFields(recipe, { names, usedTags, tags }) {
     ingredientes,
     preparacion: steps.lines.join('\n'),
     etiquetas: webTags(recipe, { used: usedTags, tags }),
-    has: { personas: has('recipeYield'), tiempo: ['totalTime', 'prepTime', 'cookTime'].some(has), preparacion: has('recipeInstructions') },
+    nutricion,
+    has: {
+      personas: has('recipeYield'), tiempo: ['totalTime', 'prepTime', 'cookTime'].some(has),
+      preparacion: has('recipeInstructions'), nutricion: hasNutrition,
+    },
     over: { ingredients: parsed.length > WEB_MAX_ITEMS, steps: steps.over },
   };
 }
@@ -3431,6 +3497,6 @@ if (typeof module !== 'undefined') {
     formatBlocks, inlineSpans, minimalEdit, toggleInline, toggleLinePrefix, enterEdit,
     cleanWebText, webPersons, isoMinutes, webMinutes, webSteps, parseWebIngredient, ownIngredientName,
     WEB_LINK_ERROR, FILL_LINK_ERROR, WEB_REPLACE_TEXT, isWebLink, linkKey, recipeWithLink, webSameLinkText,
-    formHasWebFields, webTags, webRecipeFields, webOverText, webRecipeMessage,
+    formHasWebFields, webTags, webRecipeFields, webNutrition, webNutritionFields, webOverText, webRecipeMessage,
   };
 }
