@@ -1851,6 +1851,8 @@ function renderRecipeDetail(view) {
   box.append(button('recipe-back', '‹ Recetas', view.back), el('h2', null, recipe.nombre));
   const facts = recipeFacts(recipe);
   if (facts) box.append(el('p', 'recipe-detail-facts', facts));
+  const nutrition = nutritionText(recipe); // 037 C-9 a C-11, D-8
+  if (nutrition) box.append(el('p', 'recipe-detail-nutrition', nutrition));
   const made = madeText(madeInfo(recipeState.counts, recipe.id), getToday()); // 032 C-1, C-4
   if (made) box.append(el('p', 'recipe-detail-made', made));
   if (recipe.etiquetas?.length) box.append(el('p', 'recipe-detail-tags', recipe.etiquetas.join(' · ')));
