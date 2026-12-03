@@ -2167,14 +2167,17 @@ async function fillFromReference() {
 }
 
 // Pone en el formulario lo que trae la web: nombre, ingredientes y etiquetas siempre; personas,
-// tiempo y preparación si la web tiene su propiedad, aunque salgan vacíos. Notas, estrellas y
-// "Referencia", como estaban (C-11, C-13, C-36, C-55)
+// tiempo y preparación si la web tiene su propiedad, aunque salgan vacíos; "Por ración", las
+// cuatro si la web trae nutrición y ninguna si no (037 D-10). Notas, estrellas y "Referencia",
+// como estaban (C-11, C-13, C-36, C-55)
 function applyWebFields(fields) {
   const { dish } = recipeForm;
   dish.name.value = fields.nombre;
   if (fields.has.personas) dish.persons.value = String(fields.personas ?? '');
   if (fields.has.tiempo) $('recipe-form-time').value = fields.tiempo ?? '';
   if (fields.has.preparacion) dish.recipe.value = fields.preparacion;
+  const nutrition = webNutritionFields(fields); // 037 C-13, C-19: las cuatro o ninguna
+  if (nutrition) setNutritionFields(nutrition);
   dish.ingredients.querySelectorAll('.ingredient-name').forEach((name) => nameObserver.unobserve(name));
   dish.ingredients.replaceChildren();
   for (const ingredient of fields.ingredientes) {
