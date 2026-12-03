@@ -2559,7 +2559,7 @@ function plannedText(name, type, isoDate, today) {
 const NEWS = [
   {
     version: '6.5',
-    date: '2026-12-05',
+    date: '2026-12-03',
     points: [
       'Las recetas guardan sus kcal y macros por ración (proteínas, grasas e hidratos): se ven en el detalle, y las kcal también en la lista.',
       '«Ordenar» › «Menos kcal» pone primero las recetas con menos kcal por ración.',
