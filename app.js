@@ -4685,6 +4685,14 @@ const TOUR_STEPS = {
     prepare: () => openTourRecipeForm(),
     target: () => ($('recipe-dialog').open ? $('recipe-fill') : null),
   },
+  kcalOrder: { // 037 D-11: como order; sin recetas, se salta
+    prepare: () => TOUR_STEPS.order.prepare(),
+    target: () => TOUR_STEPS.order.target(),
+  },
+  nutrition: { // 037 D-11: como fillRecipe, también sin red; la fila "Por ración"
+    prepare: () => openTourRecipeForm(),
+    target: () => ($('recipe-dialog').open ? $('recipe-form-nutrition') : null),
+  },
   news: {
     prepare() {
       openUserMenu();
