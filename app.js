@@ -1211,6 +1211,7 @@ function leaveCopyMode(meals, items) {
   resumeSyncNotice(); // 000-base CL-15
   scheduleCopySave(); // RF-12: renueva la copia (RF-2)
   loadRecipes(); // 026 D-8: las recetas de la copia se sustituyen con la carga
+  reloadCookingDish(); // 038 C-14
   checkSessionAlive(); // RF-13 con el token aún válido
 }
 
@@ -1238,6 +1239,7 @@ function applyRetryLoads(meals, list) {
   if (!list.error && reviewState.open) recalcLines();
   if (!meals.error && !list.error) scheduleCopySave(); // RF-1
   loadRecipes(); // 026 D-8
+  reloadCookingDish(); // 038 C-14: tras setOffline(false)
 }
 
 // Al salir del modo copia, el aviso de tiempo real si el canal sigue caído (000-base CL-15)
@@ -1271,6 +1273,7 @@ async function loadData() {
   if (!sessionActive) return;
   const requestId = ++state.requestId; // 000-base RF-48: también en modo copia
   if (state.copyMode) return loadMealsFromCopy(); // RF-52: sin "Cargando…"
+  reloadCookingDish(); // 038 D-3: cambio de comidas, primer plano y red recuperada
   const { from, to } = currentRange();
   $('loading-indicator').hidden = false;
 
@@ -1386,6 +1389,7 @@ async function loadRecipes() {
   refreshRecipeTagSuggestions(); // C-20: con las etiquetas usadas ahora
   renderTagSettings(); // 028 C-11, D-8
   refreshNewsTour(); // 034 C-31
+  refreshCookingRecipe(); // 038 C-12, C-13
 }
 
 // Contadores de recetas (032 D-2): solo vale la última respuesta; si falla, sin aviso y se quedan
@@ -4510,7 +4514,8 @@ function logOutFromMenu() {
 // ===== Modo cocina (038) =====
 // saved: lo guardado en el dispositivo (qué se cocina, su copia, lo tachado y el último toque,
 // D-1); newsPending: «Novedades» espera a ✕ (C-21)
-const cookState = { saved: null, scale: COOK_SCALE.initial, wakeLock: null, newsPending: false };
+// requestId: solo vale la última carga de la comida que se cocina (D-3)
+const cookState = { saved: null, scale: COOK_SCALE.initial, wakeLock: null, newsPending: false, requestId: 0 };
 const TOUCH_SCREEN = window.matchMedia('(pointer: coarse)'); // C-8 (modificado 2026-12-04)
 
 function readStorage(key) {
@@ -4542,9 +4547,19 @@ function cookRecipe(recipe) {
   enterFullscreen();
 }
 
+// «Cocinar» en el detalle de un plato: sus ingredientes y personas, no los de su receta (C-2,
+// C-4). La fecha y el tipo, para volver a su detalle tras recargar (C-9)
+function cookDish(meal, index) {
+  const source = { type: 'dish', mealId: meal.id, index, date: meal.fecha, mealType: meal.tipo };
+  openCooking(buildCooking({ source, content: cookingFromDish(meal.platos[index]), struck: [], touchedAt: Date.now() }));
+  enterFullscreen();
+}
+
 // Abre el modo cocina con lo que diga saved (nuevo o el guardado, C-11)
 function openCooking(saved) {
   cookState.saved = saved;
+  cookState.requestId++;
+  showCookGone(null);
   cookState.scale = storedCookScale(readStorage(COOK_SCALE_KEY)); // C-5
   writeStorage(COOKING_KEY, JSON.stringify(saved));
   renderCooking();
@@ -4588,6 +4603,7 @@ async function keepScreenOn() {
 function closeCooking({ showNews = true } = {}) {
   writeStorage(COOKING_KEY, null);
   cookState.saved = null;
+  cookState.requestId++; // una carga en curso ya no se pinta
   cookState.wakeLock?.release().catch(() => {});
   cookState.wakeLock = null;
   const dialog = $('cook');
@@ -4608,12 +4624,62 @@ function restoreCooking() {
     writeStorage(COOKING_KEY, null);
     return false;
   }
-  if (saved.source.type === 'recipe') {
+  const { source } = saved;
+  if (source.type === 'recipe') {
     showAppScreen('recipes');
-    openRecipe(saved.source.id);
+    openRecipe(source.id);
+  } else if (typeof source.date === 'string' && MEAL_TYPES.some((t) => t.id === source.mealType)) {
+    showAppScreen('meals');
+    openDay(fromISODate(source.date), source.mealType); // la vista Día, donde está su detalle
   }
   openCooking(saved);
+  reloadCookingDish(); // D-3: la receta se pone al día con la carga de recetas ya en marcha
   return true;
+}
+
+// Lo nuevo de la receta tras una carga buena; si ya no está, sigue lo que había con el aviso
+// (C-12, C-13). En modo copia, nada: al volver la red se carga otra vez (C-14)
+function refreshCookingRecipe() {
+  const source = cookState.saved?.source;
+  if (source?.type !== 'recipe' || state.copyMode) return;
+  const recipe = recipeState.items.find((r) => r.id === source.id);
+  if (!recipe) return showCookGone(RECIPE_GONE_MESSAGE);
+  updateCooking(cookingFromRecipe(recipe));
+}
+
+// Vuelve a cargar por id la comida del plato que se cocina (D-3): al llegar un cambio de comidas,
+// al volver a primer plano y al recuperar la red. Sin red, nada; si falla o no responde en 8 s,
+// sigue lo que había sin aviso (C-14, C-15)
+async function reloadCookingDish() {
+  const source = cookState.saved?.source;
+  if (source?.type !== 'dish' || !sessionActive || state.copyMode || state.offline) return;
+  const id = ++cookState.requestId;
+  const result = await timedQuery(client.from('comidas').select('*').eq('id', source.mealId).maybeSingle());
+  if (id !== cookState.requestId || !cookState.saved || !sessionActive || result.error) return;
+  const dish = result.data?.platos?.[source.index];
+  if (!dish) return showCookGone(DISH_GONE_MESSAGE); // C-13
+  source.date = result.data.fecha;
+  source.mealType = result.data.tipo;
+  updateCooking(cookingFromDish(dish));
+}
+
+// Pone lo nuevo con lo tachado que sigue (mismo texto, D-2), sin contar como toque (C-11, C-12)
+function updateCooking(content) {
+  const saved = cookState.saved;
+  showCookGone(null);
+  if (JSON.stringify(content) === JSON.stringify(saved.content)) return;
+  saved.content = content;
+  saved.struck = keptStruck(saved.struck, cookingSections(content));
+  writeStorage(COOKING_KEY, JSON.stringify(saved));
+  const focused = $('cook').contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  renderCooking();
+  if (focused) $('cook-content').querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
+}
+
+// Aviso bajo la barra si lo que se cocina ya no existe; null lo quita (C-13)
+function showCookGone(text) {
+  $('cook-gone').textContent = text || '';
+  $('cook-gone').hidden = !text;
 }
 
 // Pinta la barra y el contenido; las líneas tachadas, con aria-pressed (C-3, C-6, D-5)
@@ -4654,6 +4720,7 @@ function cookBlock(block, ingredients, done) {
     const line = button('cook-line', ingredients ? item.text : undefined, () => strikeLine(line, item.key));
     if (!ingredients) appendSpans(line, item.text);
     line.setAttribute('aria-pressed', String(done.has(item.key)));
+    line.dataset.key = item.key;
     const li = el('li');
     li.append(line);
     list.append(li);
@@ -5755,6 +5822,7 @@ function buildDishDetail(dish, title, meal, index) {
   box.append(el('p', 'detail-subtitle', title), el('h3', null, dish.nombre));
   const persons = personsText(dish.personas); // 018 C-8, C-9, C-11
   if (persons) box.append(el('p', 'detail-subtitle detail-persons', persons));
+  if (canCook(dish)) box.append(button('btn btn-primary recipe-cook', 'Cocinar', () => cookDish(meal, index))); // 038 C-2
 
   if (dish.ingredientes?.length) {
     const list = el('ul');

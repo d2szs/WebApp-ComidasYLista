@@ -1135,6 +1135,7 @@ body.dragging, body.dragging * { cursor: grabbing; }
 .cook-line[aria-pressed="true"] { text-decoration: line-through; color: var(--color-text-muted); }
 .cook-body .formatted-title { margin-top: 0.5em; }
 .cook-notes { color: var(--color-text-muted); }
+.cook-gone { margin: 0 0 var(--space); padding: 0.6rem 0.8rem; border-radius: var(--radius); background: var(--color-alert-bg); color: var(--color-alert-text); font-size: var(--text-normal); }
 .cook-awake { margin: 1.5em 0 0; font-size: var(--text-small); color: var(--color-text-muted); text-align: center; }
 
 /* Días fuera de la copia, en modo copia: vacíos y en gris (011 RF-15) */

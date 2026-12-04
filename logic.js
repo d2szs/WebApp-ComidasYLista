@@ -3447,6 +3447,7 @@ const COOK_SCALE_KEY = 'cook-scale'; // la letra, aparte: sobrevive a ✕ y al c
 const COOKING_FORMAT = 1;
 const COOKING_MAX_AGE_MS = 12 * 3600 * 1000; // C-11
 const COOK_SCALE = { min: 1, max: 2.2, step: 0.2, initial: 1.4 }; // C-5
+const DISH_GONE_MESSAGE = 'Este plato ya no existe; puede que lo haya borrado la otra persona.'; // C-13
 
 const hasText = (value) => typeof value === 'string' && value.trim() !== '';
 
@@ -3658,7 +3659,7 @@ if (typeof module !== 'undefined') {
     cleanWebText, webPersons, isoMinutes, webMinutes, webSteps, parseWebIngredient, ownIngredientName,
     WEB_LINK_ERROR, FILL_LINK_ERROR, WEB_REPLACE_TEXT, isWebLink, linkKey, recipeWithLink, webSameLinkText,
     formHasWebFields, webTags, webRecipeFields, webNutrition, webNutritionFields, webOverText, webRecipeMessage,
-    COOKING_KEY, COOK_SCALE_KEY, COOKING_FORMAT, COOKING_MAX_AGE_MS, COOK_SCALE,
+    COOKING_KEY, COOK_SCALE_KEY, COOKING_FORMAT, COOKING_MAX_AGE_MS, COOK_SCALE, DISH_GONE_MESSAGE, RECIPE_GONE_MESSAGE,
     canCook, cookingFromRecipe, cookingFromDish, cookingSections, toggleStruck, keptStruck,
     nextCookScale, cookScaleButtons, storedCookScale, buildCooking, parseCooking,
   };
