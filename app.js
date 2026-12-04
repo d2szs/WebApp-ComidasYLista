@@ -636,7 +636,9 @@ function applySession(session, { pageLoad = false } = {}) {
     loadListWithQueue(); // 007 RF-44: la lista se carga aunque se vea Comidas; 012 RF-9, RF-15, CL-5
     loadRecipes(); // 026 D-8: también aunque se vea otra pantalla
     scheduleCopySave(); // 011 RF-1
-    showNewsOnEntry(); // 034 C-1, D-4: sin esperar a las cargas
+    // 038 C-11, C-21: vuelve al modo cocina, y entonces «Novedades» espera a ✕
+    if (restoreCooking()) cookState.newsPending = true;
+    else showNewsOnEntry(); // 034 C-1, D-4: sin esperar a las cargas
   } else if (!session) {
     sessionActive = false;
     currentUserId = null;
@@ -674,6 +676,7 @@ function applySession(session, { pageLoad = false } = {}) {
 
 // CL-13: cierra la confirmación (askConfirm resuelve "no") y el formulario, sin guardar
 function closeDialogs() {
+  closeCooking({ showNews: false }); // 038 C-16: lo tachado se olvida; la letra, no
   cancelDrag(); // 025 C-23
   endTour({ restore: false }); // 034 D-14: primero el tour, sin reponer nada
   closeNews('signout'); // 034 C-23, D-14: sin marcar como vistas
@@ -1853,6 +1856,7 @@ function renderRecipeDetail(view) {
   if (facts) box.append(el('p', 'recipe-detail-facts', facts));
   const nutrition = nutritionText(recipe); // 037 C-9 a C-11, D-8
   if (nutrition) box.append(el('p', 'recipe-detail-nutrition', nutrition));
+  if (screen && canCook(recipe)) box.append(button('btn btn-primary recipe-cook', 'Cocinar', () => cookRecipe(recipe))); // 038 C-1
   const made = madeText(madeInfo(recipeState.counts, recipe.id), getToday()); // 032 C-1, C-4
   if (made) box.append(el('p', 'recipe-detail-made', made));
   if (recipe.etiquetas?.length) box.append(el('p', 'recipe-detail-tags', recipe.etiquetas.join(' · ')));
@@ -4503,6 +4507,195 @@ function logOutFromMenu() {
   logOut();
 }
 
+// ===== Modo cocina (038) =====
+// saved: lo guardado en el dispositivo (qué se cocina, su copia, lo tachado y el último toque,
+// D-1); newsPending: «Novedades» espera a ✕ (C-21)
+const cookState = { saved: null, scale: COOK_SCALE.initial, wakeLock: null, newsPending: false };
+const TOUCH_SCREEN = window.matchMedia('(pointer: coarse)'); // C-8 (modificado 2026-12-04)
+
+function readStorage(key) {
+  try {
+    return localStorage.getItem(key);
+  } catch {
+    return null;
+  }
+}
+
+function writeStorage(key, value) {
+  try {
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+  } catch {
+    // Sin localStorage, el modo cocina funciona igual mientras dure la página
+  }
+}
+
+// Guarda lo que se cocina con la hora de este toque (C-11, D-1)
+function touchCooking() {
+  cookState.saved.touchedAt = Date.now();
+  writeStorage(COOKING_KEY, JSON.stringify(cookState.saved));
+}
+
+// «Cocinar» en el detalle de una receta (C-1, C-3)
+function cookRecipe(recipe) {
+  openCooking(buildCooking({ source: { type: 'recipe', id: recipe.id }, content: cookingFromRecipe(recipe), struck: [], touchedAt: Date.now() }));
+  enterFullscreen();
+}
+
+// Abre el modo cocina con lo que diga saved (nuevo o el guardado, C-11)
+function openCooking(saved) {
+  cookState.saved = saved;
+  cookState.scale = storedCookScale(readStorage(COOK_SCALE_KEY)); // C-5
+  writeStorage(COOKING_KEY, JSON.stringify(saved));
+  renderCooking();
+  const dialog = $('cook');
+  if (!dialog.open) dialog.showModal(); // I-12: encima de todo (C-10)
+  dialog.scrollTop = 0;
+  keepScreenOn();
+}
+
+// Pantalla completa solo en pantallas táctiles; si no puede, sin ella y sin error (C-8)
+function enterFullscreen() {
+  if (!TOUCH_SCREEN.matches || !document.documentElement.requestFullscreen || document.fullscreenElement) return;
+  document.documentElement.requestFullscreen({ navigationUI: 'hide' }).catch(() => {});
+}
+
+// Pantalla encendida con la Wake Lock API, también al volver de segundo plano; sin ella o
+// rechazada, el aviso del final (C-7, D-4)
+async function keepScreenOn() {
+  if (!$('cook').open || document.visibilityState !== 'visible') return;
+  if (cookState.wakeLock && !cookState.wakeLock.released) return;
+  if (!navigator.wakeLock?.request) {
+    $('cook-awake').hidden = false;
+    return;
+  }
+  try {
+    const lock = await navigator.wakeLock.request('screen');
+    if (!$('cook').open) {
+      lock.release().catch(() => {});
+      return;
+    }
+    cookState.wakeLock = lock;
+    $('cook-awake').hidden = true;
+  } catch {
+    $('cook-awake').hidden = false;
+  }
+}
+
+// ✕ o Escape: vuelve a donde estaba, sin pantalla completa ni pantalla encendida, y lo
+// tachado se olvida (C-9). showNews: «Novedades» que esperaba a ✕ (C-21); al cerrar la
+// sesión, no (C-16)
+function closeCooking({ showNews = true } = {}) {
+  writeStorage(COOKING_KEY, null);
+  cookState.saved = null;
+  cookState.wakeLock?.release().catch(() => {});
+  cookState.wakeLock = null;
+  const dialog = $('cook');
+  if (!dialog.open) return;
+  if (document.fullscreenElement) document.exitFullscreen().catch(() => {});
+  dialog.close();
+  $('cook-content').replaceChildren();
+  if (cookState.newsPending && showNews) showNewsOnEntry();
+  cookState.newsPending = false;
+}
+
+// Al entrar con sesión: si se estaba cocinando hace menos de 12 h, vuelve al modo cocina con
+// lo tachado y la letra, con o sin red; si no, lo olvida (C-11). Debajo, el detalle de la
+// receta (C-9). Devuelve si ha vuelto
+function restoreCooking() {
+  const saved = parseCooking(readStorage(COOKING_KEY), Date.now());
+  if (!saved) {
+    writeStorage(COOKING_KEY, null);
+    return false;
+  }
+  if (saved.source.type === 'recipe') {
+    showAppScreen('recipes');
+    openRecipe(saved.source.id);
+  }
+  openCooking(saved);
+  return true;
+}
+
+// Pinta la barra y el contenido; las líneas tachadas, con aria-pressed (C-3, C-6, D-5)
+function renderCooking() {
+  const { content, struck } = cookState.saved;
+  $('cook-title').textContent = content.name;
+  const persons = personsText(content.persons);
+  $('cook-persons').textContent = persons || '';
+  $('cook-persons').hidden = !persons;
+  const done = new Set(struck);
+  const nodes = [];
+  for (const section of cookingSections(content)) {
+    nodes.push(el('p', 'detail-subtitle', section.title));
+    if (section.text !== undefined) {
+      const notes = formattedText(section.text); // las notas no se tachan (C-6)
+      notes.classList.add('cook-notes');
+      nodes.push(notes);
+      continue;
+    }
+    for (const block of section.blocks) nodes.push(cookBlock(block, section.id === 'ingredients', done));
+  }
+  $('cook-content').replaceChildren(...nodes);
+  applyCookScale();
+}
+
+// Un bloque: subtítulo (sin tachar), pasos, viñetas o líneas sueltas. Los ingredientes, con
+// viñeta y como texto, igual que en el detalle
+function cookBlock(block, ingredients, done) {
+  if (block.type === 'title') {
+    const title = el('p', 'formatted-title');
+    appendSpans(title, block.text);
+    return title;
+  }
+  const plain = block.type === 'lines' && !ingredients;
+  const list = el(block.type === 'steps' ? 'ol' : 'ul', plain ? 'cook-list cook-plain' : 'cook-list');
+  if (block.type === 'steps' && block.start > 1) list.start = block.start;
+  for (const item of block.items) {
+    const line = button('cook-line', ingredients ? item.text : undefined, () => strikeLine(line, item.key));
+    if (!ingredients) appendSpans(line, item.text);
+    line.setAttribute('aria-pressed', String(done.has(item.key)));
+    const li = el('li');
+    li.append(line);
+    list.append(li);
+  }
+  return list;
+}
+
+// Tocar una línea la tacha o la vuelve a normal (C-6)
+function strikeLine(line, key) {
+  if (!cookState.saved) return;
+  cookState.saved.struck = toggleStruck(cookState.saved.struck, key);
+  line.setAttribute('aria-pressed', String(cookState.saved.struck.includes(key)));
+  touchCooking();
+}
+
+// «A−» y «A+»: de 0,2 en 0,2 entre 1 y 2,2, recordado en el dispositivo (C-5)
+function changeCookScale(direction) {
+  if (!cookState.saved) return;
+  cookState.scale = nextCookScale(cookState.scale, direction);
+  writeStorage(COOK_SCALE_KEY, String(cookState.scale));
+  applyCookScale();
+  touchCooking();
+}
+
+function applyCookScale() {
+  $('cook').style.setProperty('--cook-scale', String(cookState.scale));
+  const { smaller, bigger } = cookScaleButtons(cookState.scale);
+  $('cook-smaller').disabled = !smaller;
+  $('cook-bigger').disabled = !bigger;
+}
+
+function setupCooking() {
+  $('cook-close').addEventListener('click', () => closeCooking());
+  $('cook').addEventListener('cancel', (event) => { // Escape (C-9)
+    event.preventDefault();
+    closeCooking();
+  });
+  $('cook-smaller').addEventListener('click', () => changeCookScale(-1));
+  $('cook-bigger').addEventListener('click', () => changeCookScale(1));
+  document.addEventListener('visibilitychange', keepScreenOn); // C-7: al volver de segundo plano
+}
+
 // ===== Novedades (034) =====
 // Versiones que enseña la ventana abierta y por qué se cierra: 'tour' y 'signout' no marcan
 // nada; null ("Ahora no", ✕, Esc) marca en el diseño del momento (C-6, C-8, C-23, D-14)
@@ -6785,6 +6978,7 @@ function bindEvents() {
   $('exists-dialog').addEventListener('cancel', (event) => { event.preventDefault(); keepExisting(); });
   setupRecover(); // 022
   setupTagDialog(); // 028
+  setupCooking(); // 038
 
   // Recargar al volver a primer plano y al recuperar la conexión
   document.addEventListener('visibilitychange', () => {

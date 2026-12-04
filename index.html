@@ -464,6 +464,24 @@
     </div>
   </dialog>
 
+  <!-- Modo cocina (038 C-3, C-5 a C-9): tapa toda la app; la barra queda fija arriba. Las
+       líneas tachables son botones con aria-pressed (D-5) -->
+  <dialog id="cook" class="cook" aria-labelledby="cook-title">
+    <div class="cook-bar">
+      <button type="button" id="cook-close" class="btn btn-icon" aria-label="Salir del modo cocina">✕</button>
+      <div class="cook-heading">
+        <h2 id="cook-title" class="cook-title"></h2>
+        <p id="cook-persons" class="cook-persons"></p>
+      </div>
+      <button type="button" id="cook-smaller" class="btn btn-icon" aria-label="Letra más pequeña">A−</button>
+      <button type="button" id="cook-bigger" class="btn btn-icon" aria-label="Letra más grande">A+</button>
+    </div>
+    <div class="cook-body">
+      <div id="cook-content"></div>
+      <p id="cook-awake" class="cook-awake" hidden>Este navegador puede apagar la pantalla mientras cocinas.</p>
+    </div>
+  </dialog>
+
   <!-- Ventana "Novedades" (034 C-1 a C-8, D-14): con el estilo de la ventana "Recetas"; las
        versiones, la más nueva arriba, con sus puntos y "Enséñamelo" si tienen tour -->
   <dialog id="news" class="recipe-picker news" aria-labelledby="news-title">

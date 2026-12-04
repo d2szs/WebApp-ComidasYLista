@@ -1079,6 +1079,64 @@ body.dragging, body.dragging * { cursor: grabbing; }
 .detail-buttons { display: flex; gap: 0.5rem; }
 .dish-save-recipe { display: block; margin-top: 0.5rem; } /* 026 D-13: bajo los datos de su plato */
 
+/* ===== Modo cocina (038): tapa toda la app, con la barra fija arriba; la letra del contenido
+   crece con --cook-scale (C-3, C-5, C-18) ===== */
+.recipe-cook { margin: 0.6rem 0 0.4rem; }
+.cook {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  max-width: none;
+  height: 100%;
+  height: 100dvh;
+  max-height: none;
+  margin: 0;
+  padding: 0;
+  border: none;
+  background: var(--color-bg);
+  color: var(--color-text);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  font-size: calc(var(--text-normal) * var(--cook-scale, 1.4));
+}
+.cook::backdrop { background: var(--color-bg); }
+.cook-bar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.5rem var(--space);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--text-normal);
+}
+.cook-bar .btn { flex: none; min-width: 2.75rem; min-height: 2.75rem; }
+.cook-heading { flex: 1; min-width: 0; max-height: 30vh; max-height: 30dvh; overflow-y: auto; overflow-wrap: anywhere; } /* C-18: un nombre enorme no tapa la receta */
+.cook-title { margin: 0; font-size: var(--text-large); }
+.cook-persons { margin: 0; font-size: var(--text-small); color: var(--color-text-muted); }
+.cook-body { max-width: 50rem; margin: 0 auto; padding: var(--space); overflow-wrap: anywhere; }
+.cook-body .detail-subtitle { margin-top: 1em; font-size: 0.8em; }
+.cook-list { margin: 0; padding-left: 1.6em; }
+.cook-plain { padding-left: 0; list-style: none; }
+.cook-line {
+  display: block;
+  width: 100%;
+  padding: 0.3em 0;
+  border: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  overflow-wrap: anywhere;
+  cursor: pointer;
+}
+.cook-line[aria-pressed="true"] { text-decoration: line-through; color: var(--color-text-muted); }
+.cook-body .formatted-title { margin-top: 0.5em; }
+.cook-notes { color: var(--color-text-muted); }
+.cook-awake { margin: 1.5em 0 0; font-size: var(--text-small); color: var(--color-text-muted); text-align: center; }
+
 /* Días fuera de la copia, en modo copia: vacíos y en gris (011 RF-15) */
 .month-day.no-copy, .week-day.no-copy, .block.no-copy { background: var(--color-no-copy-bg); color: var(--color-no-copy-text); }
 .week-day.no-copy .week-meal, .block.no-copy { --color-type: var(--color-no-copy-text); }
