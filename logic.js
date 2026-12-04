@@ -3563,6 +3563,18 @@ function buildCooking({ source, content, struck, touchedAt }) {
 const isCookSource = (s) => (s?.type === 'recipe' && hasText(s.id))
   || (s?.type === 'dish' && hasText(s.mealId) && Number.isInteger(s.index) && s.index >= 0);
 
+// Si a y b son lo mismo: la misma receta, o el mismo plato (comida y posición)
+const sameCookSource = (a, b) => a.type === b.type
+  && (a.type === 'recipe' ? a.id === b.id : a.mealId === b.mealId && a.index === b.index);
+
+// Qué guardar al poner al día con content (C-12, C-17): si lo guardado (stored, ya leído) es
+// de lo mismo y tiene un toque más reciente de otra pestaña, se parte de lo suyo; si no, de
+// mine. Lo tachado que sigue, con el mismo texto (D-2); la fuente, la de esta pestaña
+function updatedCooking(mine, stored, content) {
+  const base = stored && sameCookSource(stored.source, mine.source) && stored.touchedAt > mine.touchedAt ? stored : mine;
+  return buildCooking({ source: mine.source, content, struck: keptStruck(base.struck, cookingSections(content)), touchedAt: base.touchedAt });
+}
+
 // La copia, si tiene la forma de cookingFromRecipe/cookingFromDish; si no, null
 function cleanCookingContent(c) {
   if (!c || typeof c !== 'object' || typeof c.name !== 'string') return null;
@@ -3661,6 +3673,6 @@ if (typeof module !== 'undefined') {
     formHasWebFields, webTags, webRecipeFields, webNutrition, webNutritionFields, webOverText, webRecipeMessage,
     COOKING_KEY, COOK_SCALE_KEY, COOKING_FORMAT, COOKING_MAX_AGE_MS, COOK_SCALE, DISH_GONE_MESSAGE, RECIPE_GONE_MESSAGE,
     canCook, cookingFromRecipe, cookingFromDish, cookingSections, toggleStruck, keptStruck,
-    nextCookScale, cookScaleButtons, storedCookScale, buildCooking, parseCooking,
+    nextCookScale, cookScaleButtons, storedCookScale, buildCooking, parseCooking, updatedCooking,
   };
 }

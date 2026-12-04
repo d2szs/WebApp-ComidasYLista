@@ -4663,14 +4663,16 @@ async function reloadCookingDish() {
   updateCooking(cookingFromDish(dish));
 }
 
-// Pone lo nuevo con lo tachado que sigue (mismo texto, D-2), sin contar como toque (C-11, C-12)
+// Pone lo nuevo con lo tachado que sigue (mismo texto, D-2), sin contar como toque (C-11, C-12).
+// Lo guardado se relee: no pisa un toque más reciente de otra pestaña (C-17)
 function updateCooking(content) {
   const saved = cookState.saved;
   showCookGone(null);
   if (JSON.stringify(content) === JSON.stringify(saved.content)) return;
   saved.content = content;
   saved.struck = keptStruck(saved.struck, cookingSections(content));
-  writeStorage(COOKING_KEY, JSON.stringify(saved));
+  const stored = parseCooking(readStorage(COOKING_KEY), Date.now());
+  writeStorage(COOKING_KEY, JSON.stringify(updatedCooking(saved, stored, content)));
   const focused = $('cook').contains(document.activeElement) ? document.activeElement.dataset.key : null;
   renderCooking();
   if (focused) $('cook-content').querySelector(`[data-key="${CSS.escape(focused)}"]`)?.focus({ preventScroll: true });
