@@ -4949,6 +4949,10 @@ const TOUR_STEPS = {
     prepare: () => TOUR_STEPS.order.prepare(),
     target: () => TOUR_STEPS.order.target(),
   },
+  cook: { // 038 C-19: como plan, con la primera receta que se puede cocinar; sin ninguna, se salta
+    prepare: () => openTourRecipe(canCook),
+    target: () => (tourRecipeOpen() ? $('recipe-detail').querySelector('.recipe-cook') : null),
+  },
   nutrition: { // 037 D-11: como fillRecipe, también sin red; la fila "Por ración"
     prepare: () => openTourRecipeForm(),
     target: () => ($('recipe-dialog').open ? $('recipe-form-nutrition') : null),
@@ -4984,10 +4988,11 @@ function openTourRecipeForm() {
   return true;
 }
 
-// Pasos 3 y 4: abre la primera receta de esa lista y guarda su id (D-11); sin recetas, false
-function openTourRecipe() {
+// Pasos 3 y 4: abre la primera receta de esa lista y guarda su id (D-11); sin recetas, false.
+// Con which, la primera que lo cumple (038 C-19: una que se puede cocinar)
+function openTourRecipe(which = () => true) {
   showTourRecipes();
-  const [first] = sortRecipes(recipeState.items, readRecipeOrder(), recipeState.counts);
+  const first = sortRecipes(recipeState.items, readRecipeOrder(), recipeState.counts).find(which);
   tourState.recipeId = first?.id ?? null;
   if (!first) return false;
   openRecipe(first.id);
@@ -5020,6 +5025,7 @@ function tourContext() {
     hasMealDate: tourMealDates(recipeState.counts, recipeState.items, getToday()).length > 0,
     hasRecipes: recipeState.items.length > 0,
     hasCounts: recipeState.counts !== null,
+    hasCookRecipe: recipeState.items.some(canCook), // 038 C-19
   };
 }
 
