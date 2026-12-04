@@ -2558,6 +2558,15 @@ function plannedText(name, type, isoDate, today) {
 // puntos y los pasos de su tour (D-1). Los textos sirven para cualquier usuario (C-9).
 const NEWS = [
   {
+    version: '6.6',
+    date: '2026-12-05',
+    points: [
+      '«Cocinar», en el detalle de una receta y en cada plato del calendario, abre la receta a pantalla completa, con letra grande que puedes ajustar y sin que se apague la pantalla.',
+      'Toca un ingrediente o un paso para tacharlo; no pierdes por dónde ibas aunque la app se cierre.',
+    ],
+    tour: ['cook'],
+  },
+  {
     version: '6.5',
     date: '2026-12-03',
     points: [
@@ -2610,6 +2619,7 @@ const TOUR_PLACES = {
   fillRecipe: 'Recetas › Añadir receta',
   kcalOrder: 'Recetas',
   nutrition: 'Recetas › Añadir receta',
+  cook: 'Recetas › Receta',
 };
 
 // Texto del bocadillo de cada paso del tour, que empieza por el sitio (C-9, C-34)
@@ -2625,6 +2635,7 @@ const TOUR_TEXTS = {
   fillRecipe: 'En Recetas, al añadir o editar una receta, «Rellenar» trae lo que dice la web de «Referencia».',
   kcalOrder: 'En Recetas, «Ordenar» › «Menos kcal» pone primero las recetas con menos kcal por ración.',
   nutrition: 'En Recetas, al añadir o editar una receta, «Por ración» guarda sus kcal y macros; «Desde una web» y «Rellenar» los traen si la web los tiene.',
+  cook: 'En Recetas, dentro de una receta, «Cocinar» la abre a pantalla completa, con letra grande; toca un ingrediente o un paso para tacharlo.',
 };
 
 const isVersion = (value) => typeof value === 'string' && /^\d+(\.\d+)*$/.test(value);
@@ -2668,7 +2679,7 @@ function newsTitle(entry, today) {
 
 // Pasos posibles del tour, en su orden: solo quita, nunca añade (C-10, C-19, D-9). ctx.built
 // son los pasos que ya tienen código (D-18).
-function tourSteps(ids, { built, hasMealDate, hasRecipes, hasCounts }) {
+function tourSteps(ids, { built, hasMealDate, hasRecipes, hasCounts, hasCookRecipe }) {
   const possible = {
     addRecipe: true,
     viewRecipe: hasMealDate,
@@ -2681,6 +2692,7 @@ function tourSteps(ids, { built, hasMealDate, hasRecipes, hasCounts }) {
     fillRecipe: true,
     kcalOrder: hasRecipes, // 037 D-11: como order
     nutrition: true, // 037 D-11: también sin red
+    cook: hasCookRecipe, // 038 C-19: una receta con ingredientes o preparación
   };
   return ids.filter((id) => built.has(id) && possible[id] === true);
 }
@@ -3428,6 +3440,152 @@ function webRecipeMessage(outcome, place) {
   return message(inDialog ? WEB_NO_RECIPE_TEXT + ' Puedes copiarla a mano.' : WEB_NO_RECIPE_TEXT, true);
 }
 
+// ===== Modo cocina (038-modo-cocina) =====
+
+const COOKING_KEY = 'cooking'; // qué se cocina, su copia, lo tachado y el último toque (D-1)
+const COOK_SCALE_KEY = 'cook-scale'; // la letra, aparte: sobrevive a ✕ y al cierre de sesión (D-1)
+const COOKING_FORMAT = 1;
+const COOKING_MAX_AGE_MS = 12 * 3600 * 1000; // C-11
+const COOK_SCALE = { min: 1, max: 2.2, step: 0.2, initial: 1.4 }; // C-5
+
+const hasText = (value) => typeof value === 'string' && value.trim() !== '';
+
+// Sale «Cocinar»: receta con ingredientes o preparación; plato con ingredientes o receta (C-1, C-2)
+function canCook(source) {
+  return Boolean(source?.ingredientes?.length) || hasText(source?.preparacion) || hasText(source?.receta);
+}
+
+// Lo que enseña el modo cocina desde una receta (C-3)
+function cookingFromRecipe(recipe) {
+  return {
+    name: recipe.nombre, persons: savedPersons(recipe.personas),
+    ingredients: (recipe.ingredientes || []).map(formatIngredient),
+    preparation: recipe.preparacion || '', notes: recipe.notas || '', recipe: '',
+  };
+}
+
+// Desde un plato: sus personas e ingredientes guardados, no los de su receta (C-3, C-4)
+function cookingFromDish(dish) {
+  return {
+    name: dish.nombre, persons: savedPersons(dish.personas),
+    ingredients: (dish.ingredientes || []).map(formatIngredient),
+    preparation: '', notes: '', recipe: dish.receta || '',
+  };
+}
+
+// Bloques tachables de un texto con formato: pasos, viñetas y cada línea no vacía de texto
+// (lines); los subtítulos no se tachan (C-6, D-5)
+// Línea tachable con su clave: sección, texto y orden entre las iguales (D-2)
+function cookKeyer(section) {
+  const seen = new Map();
+  return (line) => {
+    const t = line.trim();
+    const n = (seen.get(t) || 0) + 1;
+    seen.set(t, n);
+    return { text: t, key: JSON.stringify([section, t, n]) };
+  };
+}
+
+function cookBlocks(text, section) {
+  const keyed = cookKeyer(section);
+  const blocks = [];
+  for (const block of formatBlocks(text)) {
+    if (block.type === 'title') blocks.push({ type: 'title', text: block.text });
+    else if (block.type === 'text') {
+      const lines = block.lines.filter(hasText);
+      if (lines.length) blocks.push({ type: 'lines', items: lines.map(keyed) });
+    } else {
+      const items = block.items.filter(hasText).map(keyed);
+      if (!items.length) continue;
+      blocks.push(block.type === 'steps' ? { type: 'steps', start: block.start, items } : { type: 'bullets', items });
+    }
+  }
+  return blocks;
+}
+
+// Secciones del modo cocina, en orden y sin las vacías; las notas, sin tachar (C-3, C-6)
+function cookingSections(content) {
+  const sections = [];
+  const ingredients = content.ingredients.filter(hasText);
+  if (ingredients.length) {
+    sections.push({ id: 'ingredients', title: 'Ingredientes', blocks: [{ type: 'lines', items: ingredients.map(cookKeyer('ingredients')) }] });
+  }
+  for (const [id, title] of [['preparation', 'Preparación'], ['recipe', 'Receta']]) {
+    if (!hasText(content[id])) continue;
+    const blocks = cookBlocks(content[id], id);
+    if (blocks.length) sections.push({ id, title, blocks });
+  }
+  if (hasText(content.notes)) sections.push({ id: 'notes', title: 'Notas o variaciones', text: content.notes });
+  return sections;
+}
+
+// Tacha la línea o la vuelve a normal (C-6)
+function toggleStruck(struck, key) {
+  return struck.includes(key) ? struck.filter((k) => k !== key) : [...struck, key];
+}
+
+// Lo tachado que sigue tras un cambio: las líneas con el mismo texto (C-12, D-2)
+function keptStruck(struck, sections) {
+  const keys = new Set(sections.flatMap((s) => (s.blocks || []).flatMap((b) => (b.items || []).map((i) => i.key))));
+  return [...new Set(struck)].filter((k) => keys.has(k));
+}
+
+// La escala en su rejilla (1; 1,2; …; 2,2), sin errores de coma flotante
+function snapCookScale(value) {
+  const steps = Math.round((value - COOK_SCALE.min) / COOK_SCALE.step - 1e-9);
+  return Math.round((COOK_SCALE.min + steps * COOK_SCALE.step) * 10) / 10;
+}
+
+// «A+» (direction 1) o «A−» (-1): un paso, sin salir de los límites (C-5)
+function nextCookScale(scale, direction) {
+  const next = snapCookScale(scale + direction * COOK_SCALE.step);
+  return Math.min(COOK_SCALE.max, Math.max(COOK_SCALE.min, next));
+}
+
+// Qué botones se pueden pulsar: desactivado el del límite (C-5)
+function cookScaleButtons(scale) {
+  return { smaller: scale > COOK_SCALE.min, bigger: scale < COOK_SCALE.max };
+}
+
+// La letra guardada; sin ella o rara, 1,4 (C-5)
+function storedCookScale(text) {
+  const value = text === null || text === '' ? NaN : Number(text);
+  if (!Number.isFinite(value) || value < COOK_SCALE.min || value > COOK_SCALE.max) return COOK_SCALE.initial;
+  return snapCookScale(value);
+}
+
+// Lo que se guarda en el dispositivo (D-1)
+function buildCooking({ source, content, struck, touchedAt }) {
+  return { format: COOKING_FORMAT, source, content, struck, touchedAt };
+}
+
+const isCookSource = (s) => (s?.type === 'recipe' && hasText(s.id))
+  || (s?.type === 'dish' && hasText(s.mealId) && Number.isInteger(s.index) && s.index >= 0);
+
+// La copia, si tiene la forma de cookingFromRecipe/cookingFromDish; si no, null
+function cleanCookingContent(c) {
+  if (!c || typeof c !== 'object' || typeof c.name !== 'string') return null;
+  if (!Array.isArray(c.ingredients) || !c.ingredients.every((i) => typeof i === 'string')) return null;
+  if (!['preparation', 'notes', 'recipe'].every((k) => typeof c[k] === 'string')) return null;
+  return { name: c.name, persons: savedPersons(c.persons), ingredients: c.ingredients, preparation: c.preparation, notes: c.notes, recipe: c.recipe };
+}
+
+// Lo guardado, si sigue valiendo: menos de 12 h desde el último toque; si no, null (C-11, D-1)
+function parseCooking(text, now) {
+  let value;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!value || typeof value !== 'object' || value.format !== COOKING_FORMAT) return null;
+  if (!isCookSource(value.source) || !Array.isArray(value.struck) || !Number.isFinite(value.touchedAt)) return null;
+  if (now - value.touchedAt >= COOKING_MAX_AGE_MS) return null;
+  const content = cleanCookingContent(value.content);
+  if (!content) return null;
+  return buildCooking({ source: value.source, content, struck: value.struck.filter((k) => typeof k === 'string'), touchedAt: value.touchedAt });
+}
+
 if (typeof module !== 'undefined') {
   module.exports = {
     MEAL_TYPES, UNITS, UNIT_PLURALS, INGREDIENT_UNITS, ARTICLE_UNITS,
@@ -3500,5 +3658,8 @@ if (typeof module !== 'undefined') {
     cleanWebText, webPersons, isoMinutes, webMinutes, webSteps, parseWebIngredient, ownIngredientName,
     WEB_LINK_ERROR, FILL_LINK_ERROR, WEB_REPLACE_TEXT, isWebLink, linkKey, recipeWithLink, webSameLinkText,
     formHasWebFields, webTags, webRecipeFields, webNutrition, webNutritionFields, webOverText, webRecipeMessage,
+    COOKING_KEY, COOK_SCALE_KEY, COOKING_FORMAT, COOKING_MAX_AGE_MS, COOK_SCALE,
+    canCook, cookingFromRecipe, cookingFromDish, cookingSections, toggleStruck, keptStruck,
+    nextCookScale, cookScaleButtons, storedCookScale, buildCooking, parseCooking,
   };
 }
