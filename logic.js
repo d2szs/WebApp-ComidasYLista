@@ -2559,7 +2559,7 @@ function plannedText(name, type, isoDate, today) {
 const NEWS = [
   {
     version: '6.6',
-    date: '2026-12-05',
+    date: '2026-12-04',
     points: [
       '«Cocinar», en el detalle de una receta y en cada plato del calendario, abre la receta a pantalla completa, con letra grande que puedes ajustar y sin que se apague la pantalla.',
       'Toca un ingrediente o un paso para tacharlo; no pierdes por dónde ibas aunque la app se cierre.',
