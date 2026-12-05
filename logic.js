@@ -3776,6 +3776,9 @@ function timerAgoText(t, now) {
   return minutes >= 1 ? `Terminó hace ${minutes} min` : '';
 }
 
+// ✕ o Escape con temporizadores (C-13)
+const COOK_TIMERS_EXIT_TEXT = '¿Salir? Se quitarán los temporizadores.';
+
 // Si alguno ha acabado: un solo pitido para todos (C-9)
 function timersSounding(timers, now) {
   return timers.some((t) => timerState(t, now) === 'done');
@@ -3857,6 +3860,6 @@ if (typeof module !== 'undefined') {
     canCook, cookingFromRecipe, cookingFromDish, cookingSections, toggleStruck, keptStruck,
     nextCookScale, cookScaleButtons, storedCookScale, buildCooking, parseCooking, updatedCooking,
     cookLineTimes, timerClock, startTimer, pauseTimer, resumeTimer, addTimerMinute, removeTimer, findTimer,
-    timerState, timerBadge, timerButtonText, timerStripText, timerMenuTitle, timerAgoText, timersSounding,
+    timerState, timerBadge, timerButtonText, timerStripText, timerMenuTitle, timerAgoText, timersSounding, COOK_TIMERS_EXIT_TEXT,
   };
 }

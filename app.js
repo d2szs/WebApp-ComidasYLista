@@ -4516,7 +4516,8 @@ function logOutFromMenu() {
 // D-1); newsPending: «Novedades» espera a ✕ (C-21)
 // requestId: solo vale la última carga de la comida que se cocina (D-3)
 // tick: el reloj de los temporizadores; menu: el temporizador de su menú abierto (039)
-const cookState = { saved: null, scale: COOK_SCALE.initial, wakeLock: null, newsPending: false, requestId: 0, tick: null, menu: null };
+const cookState = { saved: null, scale: COOK_SCALE.initial, wakeLock: null, newsPending: false, requestId: 0, tick: null, menu: null,
+  audio: null, alarm: null }; // 039: el pitido (D-3) y su repetición (C-9)
 const TOUCH_SCREEN = window.matchMedia('(pointer: coarse)'); // C-8 (modificado 2026-12-04)
 
 function readStorage(key) {
@@ -4605,8 +4606,10 @@ function closeCooking({ showNews = true } = {}) {
   writeStorage(COOKING_KEY, null);
   cookState.saved = null;
   cookState.requestId++; // una carga en curso ya no se pinta
-  closeTimerMenu(); // 039: los temporizadores se van con lo guardado
+  closeTimerMenu(); // 039: los temporizadores se van con lo guardado, sin sonar (C-13, C-14)
   stopTimerClock();
+  cookState.audio?.close().catch(() => {});
+  cookState.audio = null;
   $('cook-timers').replaceChildren();
   $('cook-timers').dataset.ids = '';
   $('cook-timers').hidden = true;
@@ -4859,6 +4862,7 @@ function paintTimers() {
     for (const name of ['running', 'paused', 'done']) node.classList.toggle(`is-${name}`, state === name);
   }
   if (cookState.menu) paintTimerMenu(now);
+  soundAlarm(timersSounding(timers, now)); // C-9, C-11
   if (timers.length && !cookState.tick) cookState.tick = setInterval(paintTimers, 250);
   if (!timers.length) stopTimerClock();
 }
@@ -4866,6 +4870,67 @@ function paintTimers() {
 function stopTimerClock() {
   clearInterval(cookState.tick);
   cookState.tick = null;
+  soundAlarm(false);
+}
+
+// Prepara el sonido en un toque: el navegador solo deja empezarlo así (D-3). Tras recargar,
+// hasta el primer toque no suena (C-10)
+function prepareAlarm() {
+  const Context = window.AudioContext || window.webkitAudioContext;
+  if (!cookState.saved || !Context) return;
+  try {
+    cookState.audio ??= new Context();
+    if (cookState.audio.state === 'suspended') cookState.audio.resume().catch(() => {});
+  } catch {
+    cookState.audio = null; // sin sonido: parpadea igual (C-10)
+  }
+}
+
+// Un solo aviso, aunque acaben varios: pitido y vibración cada segundo hasta tocarlos (C-9)
+function soundAlarm(on) {
+  if (!on) {
+    if (cookState.alarm) vibrate(0);
+    clearInterval(cookState.alarm);
+    cookState.alarm = null;
+    return;
+  }
+  if (cookState.alarm) return;
+  alarmBeat();
+  cookState.alarm = setInterval(alarmBeat, 1000);
+}
+
+function alarmBeat() {
+  vibrate(400);
+  const audio = cookState.audio;
+  if (audio?.state !== 'running') return; // sin un toque o sin sonido: solo parpadea (C-10)
+  const now = audio.currentTime;
+  for (const start of [now, now + 0.25]) {
+    const tone = audio.createOscillator();
+    const volume = audio.createGain();
+    tone.frequency.value = 880;
+    volume.gain.setValueAtTime(0.0001, start);
+    volume.gain.exponentialRampToValueAtTime(0.3, start + 0.02);
+    volume.gain.exponentialRampToValueAtTime(0.0001, start + 0.18);
+    tone.connect(volume).connect(audio.destination);
+    tone.start(start);
+    tone.stop(start + 0.2);
+  }
+}
+
+// Vibra si el dispositivo puede y ya hubo un toque (sin él, el navegador avisa en la consola) (C-10)
+function vibrate(ms) {
+  if (!navigator.vibrate || navigator.userActivation?.hasBeenActive === false) return;
+  try {
+    navigator.vibrate(ms);
+  } catch {
+    // sin vibración: parpadea igual
+  }
+}
+
+// ✕ o Escape: con temporizadores, pregunta antes (C-13)
+async function askCloseCooking() {
+  if (cookTimers().length && !(await askConfirm(COOK_TIMERS_EXIT_TEXT, 'Salir'))) return;
+  closeCooking();
 }
 
 // «A−» y «A+»: de 0,2 en 0,2 entre 1 y 2,2, recordado en el dispositivo (C-5)
@@ -4885,10 +4950,27 @@ function applyCookScale() {
 }
 
 function setupCooking() {
-  $('cook-close').addEventListener('click', () => closeCooking());
-  $('cook').addEventListener('cancel', (event) => { // Escape (C-9)
+  $('cook-close').addEventListener('click', askCloseCooking); // 039 C-13
+  $('cook').addEventListener('cancel', (event) => { // Escape (C-9) u otra petición de cierre
     event.preventDefault();
-    closeCooking();
+    askCloseCooking();
+  });
+  // 039 C-13: Escape en el keydown, antes de que el navegador pida cerrar (tras un Escape sin
+  // toque entre medias, el cancel ya no se puede impedir y cerraría sin preguntar)
+  document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || !$('cook').open) return;
+    if ($('timer-menu').open || $('confirm-dialog').open) return; // los cierra su propio Escape
+    event.preventDefault();
+    askCloseCooking();
+  });
+  $('cook').addEventListener('close', () => { // cerrado por el navegador sin closeCooking: sigue abierto
+    if (!cookState.saved) return;
+    if ($('confirm-dialog').open) $('confirm-dialog').close();
+    $('cook').showModal();
+  });
+  for (const id of ['cook', 'timer-menu']) $(id).addEventListener('click', prepareAlarm, true); // 039 D-3
+  document.addEventListener('visibilitychange', () => { // 039 C-11: al volver, el aviso enseguida
+    if (cookState.saved && document.visibilityState === 'visible') paintTimers();
   });
   $('cook-smaller').addEventListener('click', () => changeCookScale(-1));
   $('timer-pause').addEventListener('click', () => timerMenuAction('pause')); // 039 C-7

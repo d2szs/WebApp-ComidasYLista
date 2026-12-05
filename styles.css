@@ -1187,6 +1187,16 @@ body.dragging, body.dragging * { cursor: grabbing; }
 }
 .cook-time.is-running { border-color: var(--color-primary); background: var(--color-today); font-weight: 600; }
 .cook-time.is-paused { font-weight: 600; }
+/* Acabado: parpadea hasta tocarlo (C-9) */
+.cook-timer.is-done, .cook-time.is-done {
+  border-color: var(--color-alert-text);
+  background: var(--color-alert-bg);
+  color: var(--color-alert-text);
+  font-weight: 600;
+  animation: timer-blink 1s steps(1) infinite;
+}
+.cook-timer.is-done .cook-timer-ago { color: inherit; }
+@keyframes timer-blink { 50% { background: var(--color-surface); } }
 .timer-menu-title { margin: 0; overflow-wrap: anywhere; }
 .timer-menu-buttons { flex-wrap: wrap; }
 
