@@ -467,6 +467,7 @@
   <!-- Modo cocina (038 C-3, C-5 a C-9): tapa toda la app; la barra queda fija arriba. Las
        líneas tachables son botones con aria-pressed (D-5) -->
   <dialog id="cook" class="cook" aria-labelledby="cook-title">
+    <div class="cook-top"> <!-- 039 C-6: la barra y la franja de temporizadores, fijas arriba -->
     <div class="cook-bar">
       <button type="button" id="cook-close" class="btn btn-icon" aria-label="Salir del modo cocina">✕</button>
       <div class="cook-heading">
@@ -476,10 +477,23 @@
       <button type="button" id="cook-smaller" class="btn btn-icon" aria-label="Letra más pequeña">A−</button>
       <button type="button" id="cook-bigger" class="btn btn-icon" aria-label="Letra más grande">A+</button>
     </div>
+    <div id="cook-timers" class="cook-timers" aria-label="Temporizadores" hidden></div>
+    </div>
     <div class="cook-body">
       <p id="cook-gone" class="cook-gone" hidden></p> <!-- C-13 -->
       <div id="cook-content"></div>
       <p id="cook-awake" class="cook-awake" hidden>Este navegador puede apagar la pantalla mientras cocinas.</p>
+    </div>
+  </dialog>
+
+  <!-- Menú de un temporizador del modo cocina (039 C-7, D-4): encima del modo cocina -->
+  <dialog id="timer-menu" class="dialog dialog-small" aria-labelledby="timer-menu-title">
+    <p id="timer-menu-title" class="timer-menu-title"></p>
+    <div class="dialog-buttons timer-menu-buttons">
+      <button type="button" id="timer-pause" class="btn">Pausar</button>
+      <button type="button" id="timer-more" class="btn">+1 min</button>
+      <button type="button" id="timer-remove" class="btn btn-danger">Quitar</button>
+      <button type="button" id="timer-cancel" class="btn">Cancelar</button>
     </div>
   </dialog>
 

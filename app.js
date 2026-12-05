@@ -4515,7 +4515,8 @@ function logOutFromMenu() {
 // saved: lo guardado en el dispositivo (qué se cocina, su copia, lo tachado y el último toque,
 // D-1); newsPending: «Novedades» espera a ✕ (C-21)
 // requestId: solo vale la última carga de la comida que se cocina (D-3)
-const cookState = { saved: null, scale: COOK_SCALE.initial, wakeLock: null, newsPending: false, requestId: 0 };
+// tick: el reloj de los temporizadores; menu: el temporizador de su menú abierto (039)
+const cookState = { saved: null, scale: COOK_SCALE.initial, wakeLock: null, newsPending: false, requestId: 0, tick: null, menu: null };
 const TOUCH_SCREEN = window.matchMedia('(pointer: coarse)'); // C-8 (modificado 2026-12-04)
 
 function readStorage(key) {
@@ -4604,6 +4605,11 @@ function closeCooking({ showNews = true } = {}) {
   writeStorage(COOKING_KEY, null);
   cookState.saved = null;
   cookState.requestId++; // una carga en curso ya no se pinta
+  closeTimerMenu(); // 039: los temporizadores se van con lo guardado
+  stopTimerClock();
+  $('cook-timers').replaceChildren();
+  $('cook-timers').dataset.ids = '';
+  $('cook-timers').hidden = true;
   cookState.wakeLock?.release().catch(() => {});
   cookState.wakeLock = null;
   const dialog = $('cook');
@@ -4701,15 +4707,18 @@ function renderCooking() {
       nodes.push(notes);
       continue;
     }
-    for (const block of section.blocks) nodes.push(cookBlock(block, section.id === 'ingredients', done));
+    for (const block of section.blocks) nodes.push(cookBlock(block, section.id, done));
   }
   $('cook-content').replaceChildren(...nodes);
   applyCookScale();
+  paintTimers(); // 039
 }
 
 // Un bloque: subtítulo (sin tachar), pasos, viñetas o líneas sueltas. Los ingredientes, con
 // viñeta y como texto, igual que en el detalle
-function cookBlock(block, ingredients, done) {
+function cookBlock(block, sectionId, done) {
+  const ingredients = sectionId === 'ingredients';
+  const timed = sectionId === 'preparation' || sectionId === 'recipe'; // 039 C-1
   if (block.type === 'title') {
     const title = el('p', 'formatted-title');
     appendSpans(title, block.text);
@@ -4725,6 +4734,7 @@ function cookBlock(block, ingredients, done) {
     line.dataset.key = item.key;
     const li = el('li');
     li.append(line);
+    if (timed && block.type !== 'title') li.append(...timeButtons(item));
     list.append(li);
   }
   return list;
@@ -4736,6 +4746,126 @@ function strikeLine(line, key) {
   cookState.saved.struck = toggleStruck(cookState.saved.struck, key);
   line.setAttribute('aria-pressed', String(cookState.saved.struck.includes(key)));
   touchCooking();
+}
+
+// ===== Temporizadores del modo cocina (039-temporizadores) =====
+
+const timerId = (which) => JSON.stringify([which.key, which.n]);
+const cookTimers = () => cookState.saved?.timers ?? [];
+
+// Los botones ⏱ de una línea, en el orden del texto, en una fila aparte (C-1 a C-3)
+function timeButtons(item) {
+  const times = cookLineTimes(item.text);
+  if (!times.length) return [];
+  const row = el('div', 'cook-times');
+  times.forEach((time, n) => {
+    const which = { key: item.key, n };
+    const node = button('cook-time', `⏱ ${time.label}`, () => tapTimeButton(which, time));
+    node.dataset.timer = timerId(which);
+    node.dataset.label = time.label;
+    row.append(node);
+  });
+  return [row];
+}
+
+// Guarda los temporizadores como un toque (C-12) y los vuelve a pintar
+function saveTimers(timers) {
+  if (!cookState.saved) return;
+  cookState.saved.timers = timers;
+  touchCooking();
+  paintTimers();
+}
+
+// Botón ⏱ de un paso: libre, empieza; con su temporizador, como tocarlo en la franja (C-4, C-8)
+function tapTimeButton(which, time) {
+  if (findTimer(cookTimers(), which)) return tapTimer(which);
+  saveTimers(startTimer(cookTimers(), { ...which, name: time.name, seconds: time.seconds }, Date.now()));
+}
+
+// Tocar uno: acabado, se quita (C-9); en marcha o en pausa, su menú (C-7)
+function tapTimer(which) {
+  const timer = findTimer(cookTimers(), which);
+  if (!timer) return;
+  if (timerState(timer, Date.now()) === 'done') return saveTimers(removeTimer(cookTimers(), which));
+  cookState.menu = which;
+  paintTimerMenu(Date.now());
+  const menu = $('timer-menu');
+  if (!menu.open) menu.showModal();
+}
+
+function closeTimerMenu() {
+  cookState.menu = null;
+  if ($('timer-menu').open) $('timer-menu').close();
+}
+
+// «Pausar»/«Seguir», «+1 min» y «Quitar»: cada uno cierra el menú (C-7)
+function timerMenuAction(action) {
+  const which = cookState.menu;
+  closeTimerMenu();
+  if (!which || !findTimer(cookTimers(), which)) return;
+  const now = Date.now();
+  const timers = cookTimers();
+  if (action === 'pause') {
+    const paused = timerState(findTimer(timers, which), now) === 'paused';
+    saveTimers(paused ? resumeTimer(timers, which, now) : pauseTimer(timers, which, now));
+  } else if (action === 'more') saveTimers(addTimerMinute(timers, which, now));
+  else saveTimers(removeTimer(timers, which));
+}
+
+function paintTimerMenu(now) {
+  const timer = cookState.menu && findTimer(cookTimers(), cookState.menu);
+  if (!timer || timerState(timer, now) === 'done') return closeTimerMenu(); // quitado o acabado entretanto
+  $('timer-menu-title').textContent = timerMenuTitle(timer, now);
+  $('timer-pause').textContent = timerState(timer, now) === 'paused' ? 'Seguir' : 'Pausar';
+}
+
+const setText = (node, text) => {
+  if (node.textContent !== text) node.textContent = text;
+};
+
+// La franja, en el orden en que se empezaron, y los botones de los pasos; con alguno, el
+// reloj (cada 250 ms, para no saltarse un segundo) (C-4, C-6, D-2)
+function paintTimers() {
+  const timers = cookTimers();
+  const strip = $('cook-timers');
+  const now = Date.now();
+  const ids = timers.map(timerId).join('\n');
+  if (strip.dataset.ids !== ids) {
+    strip.dataset.ids = ids;
+    strip.replaceChildren(...timers.map((timer) => {
+      const chip = button('cook-timer', undefined, () => tapTimer(timer));
+      chip.dataset.timer = timerId(timer);
+      const main = el('span', 'cook-timer-main');
+      main.append(el('span', 'cook-timer-badge'), el('span', 'cook-timer-name', timer.name));
+      chip.append(main, el('span', 'cook-timer-ago'));
+      return chip;
+    }));
+  }
+  strip.hidden = !timers.length;
+  const byId = new Map(timers.map((timer) => [timerId(timer), timer]));
+  for (const chip of strip.children) {
+    const timer = byId.get(chip.dataset.timer);
+    const state = timerState(timer, now);
+    setText(chip.querySelector('.cook-timer-badge'), timerBadge(timer, now));
+    setText(chip.querySelector('.cook-timer-ago'), timerAgoText(timer, now));
+    chip.setAttribute('aria-label', timerStripText(timer, now));
+    chip.classList.toggle('is-paused', state === 'paused');
+    chip.classList.toggle('is-done', state === 'done');
+  }
+  for (const node of $('cook-content').querySelectorAll('.cook-time')) {
+    const timer = byId.get(node.dataset.timer);
+    const state = timer ? timerState(timer, now) : 'free';
+    setText(node, timerButtonText({ label: node.dataset.label }, timer, now));
+    for (const name of ['running', 'paused', 'done']) node.classList.toggle(`is-${name}`, state === name);
+  }
+  if (cookState.menu) paintTimerMenu(now);
+  if (timers.length && !cookState.tick) cookState.tick = setInterval(paintTimers, 250);
+  if (!timers.length) stopTimerClock();
+}
+
+function stopTimerClock() {
+  clearInterval(cookState.tick);
+  cookState.tick = null;
 }
 
 // «A−» y «A+»: de 0,2 en 0,2 entre 1 y 2,2, recordado en el dispositivo (C-5)
@@ -4761,6 +4891,11 @@ function setupCooking() {
     closeCooking();
   });
   $('cook-smaller').addEventListener('click', () => changeCookScale(-1));
+  $('timer-pause').addEventListener('click', () => timerMenuAction('pause')); // 039 C-7
+  $('timer-more').addEventListener('click', () => timerMenuAction('more'));
+  $('timer-remove').addEventListener('click', () => timerMenuAction('remove'));
+  $('timer-cancel').addEventListener('click', closeTimerMenu);
+  $('timer-menu').addEventListener('close', () => { cookState.menu = null; });
   $('cook-bigger').addEventListener('click', () => changeCookScale(1));
   document.addEventListener('visibilitychange', keepScreenOn); // C-7: al volver de segundo plano
 }

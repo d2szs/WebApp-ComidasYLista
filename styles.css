@@ -1100,10 +1100,8 @@ body.dragging, body.dragging * { cursor: grabbing; }
   font-size: calc(var(--text-normal) * var(--cook-scale, 1.4));
 }
 .cook::backdrop { background: var(--color-bg); }
+.cook-top { position: sticky; top: 0; z-index: 1; } /* 039 C-6: barra y franja, fijas */
 .cook-bar {
-  position: sticky;
-  top: 0;
-  z-index: 1;
   display: flex;
   align-items: center;
   gap: 0.5rem;
@@ -1137,6 +1135,60 @@ body.dragging, body.dragging * { cursor: grabbing; }
 .cook-notes { color: var(--color-text-muted); }
 .cook-gone { margin: 0 0 var(--space); padding: 0.6rem 0.8rem; border-radius: var(--radius); background: var(--color-alert-bg); color: var(--color-alert-text); font-size: var(--text-normal); }
 .cook-awake { margin: 1.5em 0 0; font-size: var(--text-small); color: var(--color-text-muted); text-align: center; }
+
+/* ===== Temporizadores del modo cocina (039): franja bajo la barra, en varias líneas si no
+   caben, y botones ⏱ al final de su paso (C-3, C-6, C-18) ===== */
+.cook-timers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  max-height: 30vh;
+  max-height: 30dvh;
+  overflow-y: auto;
+  padding: 0.4rem var(--space);
+  background: var(--color-surface);
+  border-bottom: 1px solid var(--color-border);
+  font-size: var(--text-normal);
+}
+.cook-timers[hidden] { display: none; }
+.cook-timer {
+  display: flex;
+  flex-direction: column;
+  max-width: 100%;
+  min-height: 2.75rem;
+  justify-content: center;
+  padding: 0.3rem 0.8rem;
+  border: 1px solid var(--color-primary);
+  border-radius: var(--radius);
+  background: var(--color-today);
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.cook-timer-main { display: flex; gap: 0.4em; min-width: 0; max-width: 100%; }
+.cook-timer-badge { flex: none; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cook-timer-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } /* C-5 */
+.cook-timer-ago { font-size: var(--text-small); color: var(--color-text-muted); }
+.cook-timer-ago:empty { display: none; }
+.cook-timer.is-paused { border-color: var(--color-border); background: var(--color-bg); }
+.cook-times { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 0.4em; margin: 0 0 0.3em; }
+.cook-time {
+  min-height: 2.75rem;
+  padding: 0.2em 0.7em;
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius);
+  background: var(--color-surface);
+  font: inherit;
+  font-size: 0.85em;
+  font-variant-numeric: tabular-nums;
+  color: inherit;
+  cursor: pointer;
+}
+.cook-time.is-running { border-color: var(--color-primary); background: var(--color-today); font-weight: 600; }
+.cook-time.is-paused { font-weight: 600; }
+.timer-menu-title { margin: 0; overflow-wrap: anywhere; }
+.timer-menu-buttons { flex-wrap: wrap; }
 
 /* Días fuera de la copia, en modo copia: vacíos y en gris (011 RF-15) */
 .month-day.no-copy, .week-day.no-copy, .block.no-copy { background: var(--color-no-copy-bg); color: var(--color-no-copy-text); }
