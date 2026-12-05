@@ -2559,7 +2559,7 @@ function plannedText(name, type, isoDate, today) {
 const NEWS = [
   {
     version: '6.7',
-    date: '2026-12-07',
+    date: '2026-12-06',
     points: [
       'En el modo cocina, toca ⏱ junto a un paso para empezar su cuenta atrás; puedes llevar varias a la vez, pausarlas o sumar un minuto.',
       'Al acabar, suena, vibra y parpadea; si recargas, siguen contando.',
