@@ -2558,6 +2558,15 @@ function plannedText(name, type, isoDate, today) {
 // puntos y los pasos de su tour (D-1). Los textos sirven para cualquier usuario (C-9).
 const NEWS = [
   {
+    version: '6.7',
+    date: '2026-12-07',
+    points: [
+      'En el modo cocina, toca ⏱ junto a un paso para empezar su cuenta atrás; puedes llevar varias a la vez, pausarlas o sumar un minuto.',
+      'Al acabar, suena, vibra y parpadea; si recargas, siguen contando.',
+    ],
+    tour: ['cookTimers'],
+  },
+  {
     version: '6.6',
     date: '2026-12-04',
     points: [
@@ -2620,6 +2629,7 @@ const TOUR_PLACES = {
   kcalOrder: 'Recetas',
   nutrition: 'Recetas › Añadir receta',
   cook: 'Recetas › Receta',
+  cookTimers: 'Recetas › Receta',
 };
 
 // Texto del bocadillo de cada paso del tour, que empieza por el sitio (C-9, C-34)
@@ -2636,6 +2646,7 @@ const TOUR_TEXTS = {
   kcalOrder: 'En Recetas, «Ordenar» › «Menos kcal» pone primero las recetas con menos kcal por ración.',
   nutrition: 'En Recetas, al añadir o editar una receta, «Por ración» guarda sus kcal y macros; «Desde una web» y «Rellenar» los traen si la web los tiene.',
   cook: 'En Recetas, dentro de una receta, «Cocinar» la abre a pantalla completa, con letra grande; toca un ingrediente o un paso para tacharlo.',
+  cookTimers: 'En Recetas, al cocinar, los tiempos de la preparación tienen un botón ⏱ para empezar un temporizador.',
 };
 
 const isVersion = (value) => typeof value === 'string' && /^\d+(\.\d+)*$/.test(value);
@@ -2693,6 +2704,7 @@ function tourSteps(ids, { built, hasMealDate, hasRecipes, hasCounts, hasCookReci
     kcalOrder: hasRecipes, // 037 D-11: como order
     nutrition: true, // 037 D-11: también sin red
     cook: hasCookRecipe, // 038 C-19: una receta con ingredientes o preparación
+    cookTimers: hasCookRecipe, // 039 C-19: como cook
   };
   return ids.filter((id) => built.has(id) && possible[id] === true);
 }
@@ -3555,9 +3567,11 @@ function storedCookScale(text) {
   return snapCookScale(value);
 }
 
-// Lo que se guarda en el dispositivo (D-1)
-function buildCooking({ source, content, struck, touchedAt }) {
-  return { format: COOKING_FORMAT, source, content, struck, touchedAt };
+// Lo que se guarda en el dispositivo (D-1); los temporizadores, solo si hay (039 D-1)
+function buildCooking({ source, content, struck, touchedAt, timers }) {
+  const saved = { format: COOKING_FORMAT, source, content, struck, touchedAt };
+  if (timers?.length) saved.timers = timers;
+  return saved;
 }
 
 const isCookSource = (s) => (s?.type === 'recipe' && hasText(s.id))
@@ -3572,7 +3586,10 @@ const sameCookSource = (a, b) => a.type === b.type
 // mine. Lo tachado que sigue, con el mismo texto (D-2); la fuente, la de esta pestaña
 function updatedCooking(mine, stored, content) {
   const base = stored && sameCookSource(stored.source, mine.source) && stored.touchedAt > mine.touchedAt ? stored : mine;
-  return buildCooking({ source: mine.source, content, struck: keptStruck(base.struck, cookingSections(content)), touchedAt: base.touchedAt });
+  return buildCooking({
+    source: mine.source, content, struck: keptStruck(base.struck, cookingSections(content)), touchedAt: base.touchedAt,
+    timers: base.timers, // 039 C-15, C-16: siguen aunque cambie su paso; los de la última pestaña tocada
+  });
 }
 
 // La copia, si tiene la forma de cookingFromRecipe/cookingFromDish; si no, null
@@ -3596,7 +3613,172 @@ function parseCooking(text, now) {
   if (now - value.touchedAt >= COOKING_MAX_AGE_MS) return null;
   const content = cleanCookingContent(value.content);
   if (!content) return null;
-  return buildCooking({ source: value.source, content, struck: value.struck.filter((k) => typeof k === 'string'), touchedAt: value.touchedAt });
+  return buildCooking({
+    source: value.source, content, struck: value.struck.filter((k) => typeof k === 'string'), touchedAt: value.touchedAt,
+    timers: Array.isArray(value.timers) ? value.timers.filter(isTimer) : [], // 039 C-12: sin el campo (v6.6), ninguno
+  });
+}
+
+// ===== Temporizadores del modo cocina (039-temporizadores) =====
+
+const TIMER_MAX_SECONDS = 12 * 3600; // D-5: como el olvido del modo cocina
+const TIME_UNITS = [[/^h/, 3600], [/^m/, 60], [/^s/, 1]];
+const TIME_NUM = String.raw`\d+(?:[.,]\d+)?`;
+const TIME_H = 'horas|hora|hrs|hr|h';
+const TIME_M = 'minutos|minuto|mins|min';
+const TIME_S = 'segundos|segundo|segs|seg|s';
+const TIME_UNIT = `${TIME_H}|${TIME_M}|${TIME_S}`;
+const TIME_START = String.raw`(?<![\p{L}\d])(?<!\d[.,])`;
+const TIME_END = String.raw`(?![\p{L}\d])`;
+// Formas de un tiempo, de la más larga a la más corta; cada una da sus segundos (C-1)
+const TIME_FORMS = [
+  [String.raw`(${TIME_NUM})\s*(?:${TIME_H})\s*(?:y\s+)?(\d+)\s*(?:${TIME_M})`, (m) => num(m[1]) * 3600 + num(m[2]) * 60],
+  [String.raw`(${TIME_NUM})\s*(?:${TIME_H})\s+y\s+media`, (m) => num(m[1]) * 3600 + 1800],
+  [String.raw`hora\s+y\s+media`, () => 5400],
+  [String.raw`media\s+hora`, () => 1800],
+  [String.raw`(${TIME_NUM})(?:\s*[-–]\s*|\s+a\s+)(${TIME_NUM})\s*(${TIME_UNIT})`, (m) => Math.min(num(m[1]), num(m[2])) * unitSeconds(m[3]),
+    (m) => ` (${m[1]}-${m[2]})`], // D-6: el rango cuenta el menor y lo dice
+  [String.raw`(${TIME_NUM})\s*(${TIME_UNIT})`, (m) => num(m[1]) * unitSeconds(m[2])],
+].map(([source, seconds, extra]) => ({ regex: new RegExp(TIME_START + '(?:' + source + ')' + TIME_END, 'iuy'), seconds, extra }));
+
+const num = (text) => Number(text.replace(',', '.'));
+const unitSeconds = (unit) => TIME_UNITS.find(([start]) => start.test(unit.toLowerCase()))[1];
+
+// "1 h 30 min", "20 min", "30 s" (C-1)
+function durationLabel(seconds) {
+  const h = Math.floor(seconds / 3600);
+  const m = Math.floor((seconds % 3600) / 60);
+  const s = seconds % 60;
+  return [h && `${h} h`, m && `${m} min`, s && `${s} s`].filter(Boolean).join(' ');
+}
+
+// Dónde empieza el nombre: tras la última . , ; : antes del tiempo que no está entre cifras (C-5)
+function timerNameStart(text, start) {
+  for (let i = start - 1; i >= 0; i--) {
+    if ('.,;:'.includes(text[i]) && !(/\d/.test(text[i - 1] || '') && /\d/.test(text[i + 1] || ''))) return i + 1;
+  }
+  return 0;
+}
+
+// Los tiempos de una línea de la preparación o de la receta, en su orden: segundos, texto
+// del botón sin ⏱ y nombre; sin marcas de formato (C-1, C-2, C-5)
+function cookLineTimes(line) {
+  const text = inlineSpans(line).map((span) => span.text).join('');
+  const times = [];
+  let i = 0;
+  while (i < text.length) {
+    let match = null;
+    let form = null;
+    for (const f of TIME_FORMS) {
+      f.regex.lastIndex = i;
+      match = f.regex.exec(text);
+      if (match) {
+        form = f;
+        break;
+      }
+    }
+    if (!match) {
+      i++;
+      continue;
+    }
+    const end = i + match[0].length;
+    const seconds = Math.round(form.seconds(match));
+    if (seconds > 0 && seconds < TIMER_MAX_SECONDS) {
+      const label = durationLabel(seconds) + (form.extra ? form.extra(match) : '');
+      times.push({ seconds, label, name: text.slice(timerNameStart(text, i), end).trim() });
+    }
+    i = end;
+  }
+  return times;
+}
+
+// "17:59" o "1:29:59", redondeado hacia arriba (C-4)
+function timerClock(ms) {
+  const total = Math.max(0, Math.ceil(ms / 1000));
+  const h = Math.floor(total / 3600);
+  const m = Math.floor((total % 3600) / 60);
+  const s = String(total % 60).padStart(2, '0');
+  return h ? `${h}:${String(m).padStart(2, '0')}:${s}` : `${m}:${s}`;
+}
+
+// Un temporizador guardado: su línea (key) y su tiempo en ella (n), nombre, duración y la
+// hora de fin (en marcha) o lo que falta (en pausa) (D-1, D-2)
+function isTimer(t) {
+  return Boolean(t) && typeof t === 'object' && typeof t.key === 'string' && Number.isInteger(t.n) && t.n >= 0
+    && typeof t.name === 'string' && Number.isInteger(t.seconds) && t.seconds > 0
+    && (Number.isFinite(t.endsAt) ? t.left === null : t.endsAt === null && Number.isFinite(t.left) && t.left >= 0);
+}
+
+const sameTimer = (a, b) => a.key === b.key && a.n === b.n;
+
+function findTimer(timers, which) {
+  return timers.find((t) => sameTimer(t, which));
+}
+
+// Empieza uno al final; si ya está, no se crea otro (C-4, C-6, C-8)
+function startTimer(timers, { key, n, name, seconds }, now) {
+  if (findTimer(timers, { key, n })) return timers;
+  return [...timers, { key, n, name, seconds, endsAt: now + seconds * 1000, left: null }];
+}
+
+const timerLeft = (t, now) => (t.endsAt === null ? t.left : t.endsAt - now);
+const changeTimer = (timers, which, change) => timers.map((t) => (sameTimer(t, which) ? { ...t, ...change(t) } : t));
+
+// Pausar, seguir y +1 min (C-7)
+function pauseTimer(timers, which, now) {
+  return changeTimer(timers, which, (t) => (t.endsAt === null ? {} : { endsAt: null, left: Math.max(0, t.endsAt - now) }));
+}
+
+function resumeTimer(timers, which, now) {
+  return changeTimer(timers, which, (t) => (t.endsAt === null ? { endsAt: now + t.left, left: null } : {}));
+}
+
+function addTimerMinute(timers, which, now) {
+  return changeTimer(timers, which, (t) => (t.endsAt === null ? { left: t.left + 60000 } : { endsAt: Math.max(t.endsAt, now) + 60000 }));
+}
+
+function removeTimer(timers, which) {
+  return timers.filter((t) => !sameTimer(t, which));
+}
+
+// 'running', 'paused' o 'done' (C-7, C-9)
+function timerState(t, now) {
+  if (t.endsAt === null) return 'paused';
+  return t.endsAt <= now ? 'done' : 'running';
+}
+
+// "⏱ 17:59", "⏸ 4:10" o "⏱ ¡Tiempo!" (C-4, C-7, C-9)
+function timerBadge(t, now) {
+  const state = timerState(t, now);
+  if (state === 'done') return '⏱ ¡Tiempo!';
+  return `${state === 'paused' ? '⏸' : '⏱'} ${timerClock(timerLeft(t, now))}`;
+}
+
+// El botón de un tiempo: libre, «⏱ 18 min»; con su temporizador, lo que dice la franja (C-1, C-4)
+function timerButtonText(time, timer, now) {
+  return timer ? timerBadge(timer, now) : `⏱ ${time.label}`;
+}
+
+// La franja: «⏱ 17:42 deja cocer 18 minutos» (C-4, C-9)
+function timerStripText(t, now) {
+  return `${timerBadge(t, now)} ${t.name}`;
+}
+
+// El menú: «deja cocer 18 minutos · 17:42» (C-7)
+function timerMenuTitle(t, now) {
+  return `${t.name} · ${timerClock(timerLeft(t, now))}`;
+}
+
+// «Terminó hace 3 min», en minutos enteros desde 1 (C-11)
+function timerAgoText(t, now) {
+  if (timerState(t, now) !== 'done') return '';
+  const minutes = Math.floor((now - t.endsAt) / 60000);
+  return minutes >= 1 ? `Terminó hace ${minutes} min` : '';
+}
+
+// Si alguno ha acabado: un solo pitido para todos (C-9)
+function timersSounding(timers, now) {
+  return timers.some((t) => timerState(t, now) === 'done');
 }
 
 if (typeof module !== 'undefined') {
@@ -3674,5 +3856,7 @@ if (typeof module !== 'undefined') {
     COOKING_KEY, COOK_SCALE_KEY, COOKING_FORMAT, COOKING_MAX_AGE_MS, COOK_SCALE, DISH_GONE_MESSAGE, RECIPE_GONE_MESSAGE,
     canCook, cookingFromRecipe, cookingFromDish, cookingSections, toggleStruck, keptStruck,
     nextCookScale, cookScaleButtons, storedCookScale, buildCooking, parseCooking, updatedCooking,
+    cookLineTimes, timerClock, startTimer, pauseTimer, resumeTimer, addTimerMinute, removeTimer, findTimer,
+    timerState, timerBadge, timerButtonText, timerStripText, timerMenuTitle, timerAgoText, timersSounding,
   };
 }

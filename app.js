@@ -4955,6 +4955,10 @@ const TOUR_STEPS = {
     prepare: () => openTourRecipe(canCook),
     target: () => (tourRecipeOpen() ? $('recipe-detail').querySelector('.recipe-cook') : null),
   },
+  cookTimers: { // 039 C-19: como cook
+    prepare: () => TOUR_STEPS.cook.prepare(),
+    target: () => TOUR_STEPS.cook.target(),
+  },
   nutrition: { // 037 D-11: como fillRecipe, también sin red; la fila "Por ración"
     prepare: () => openTourRecipeForm(),
     target: () => ($('recipe-dialog').open ? $('recipe-form-nutrition') : null),
