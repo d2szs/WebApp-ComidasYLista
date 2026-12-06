@@ -6793,6 +6793,9 @@ async function saveMeal(event) {
   const { data: meal, error } = validateForm();
   if (error) return showFormError(error);
 
+  // La comprobación de "Ya hay…" que siga pendiente ya no vale: el guardado la repite y,
+  // si llegara después, encontraría la propia comida recién guardada (auditoría 2026-12-06 U-4)
+  formState.searchId++;
   formState.saving = true;
   refreshMatch();
   try {
