@@ -1,8 +1,14 @@
 'use strict';
 
 // ===== Claves de Supabase (solo la clave pública, nunca la secreta) =====
-const SUPABASE_URL = 'https://beyarsihdhzpxzvsxeep.supabase.co';
-const SUPABASE_PUBLIC_KEY = 'sb_publishable_BLEWWv74RigJ6Jo977E59A_2vs3nYk2';
+// En http://localhost:8502, el proyecto de pruebas, con cinta y título (040 D-2, D-3)
+const BACKEND = backendFor(location.origin);
+const SUPABASE_URL = BACKEND.url;
+const SUPABASE_PUBLIC_KEY = BACKEND.key;
+if (BACKEND.test) {
+  document.documentElement.classList.add('test-backend');
+  document.title = 'PRUEBAS · ' + document.title;
+}
 
 // ===== Estado =====
 const state = {

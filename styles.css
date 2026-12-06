@@ -46,6 +46,8 @@
   --sidebar-width-collapsed: 4rem;
   --logo-bar-height: 1.75rem;                   /* 019 C-2, C-3 */
   --logo-access-size: 6rem;                     /* 019 C-1 */
+  --color-test-ribbon: #ffd600;                 /* 040 C-3: cinta "PRUEBAS" */
+  --test-ribbon-height: 18px;
 
   --ingredient-gap: 0.3rem;
   --ingredient-row-gap: 0.8rem;
@@ -1458,4 +1460,27 @@ textarea.ingredient-name {
   .ingredient-remove { grid-column: 4; grid-row: 1; justify-self: auto; align-self: auto; width: auto; }
   .ingredient-suggestions { grid-row: 3; margin-top: var(--ingredient-gap); } /* bajo la fila entera */
   .ingredient-own-name { grid-row: 3; } /* 036: también bajo la fila entera */
+}
+
+/* ===== Entorno de pruebas (040-entorno-pruebas D-3, D-4) =====
+   Solo en http://localhost:8502: cinta fija arriba, encima del contenido sin empujarlo
+   y sin captar toques; otra en cada diálogo abierto, que va en una capa por encima. */
+.test-backend body::before,
+.test-backend dialog[open]::before {
+  content: "PRUEBAS";
+  position: fixed;
+  top: 0;
+  left: 0;
+  right: 0;
+  z-index: 2147483647;
+  height: var(--test-ribbon-height);
+  line-height: var(--test-ribbon-height);
+  margin: 0;
+  padding: 0;
+  background: var(--color-test-ribbon);
+  color: #000;
+  font: 700 12px/var(--test-ribbon-height) var(--font);
+  letter-spacing: 0.1em;
+  text-align: center;
+  pointer-events: none;
 }
