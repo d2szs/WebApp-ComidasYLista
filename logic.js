@@ -3084,7 +3084,13 @@ function cleanWebText(value, max) {
     .replace(/&(#x[0-9a-z]+|#\d+|[a-z][a-z0-9]*);/gi, webEntity)
     .replace(/\s+/g, ' ')
     .trim();
-  return max === undefined ? text : Array.from(text).slice(0, max).join('').trim();
+  return max === undefined ? text : cutWebText(text, max);
+}
+
+// Texto ya limpio cortado a max caracteres sin partir un emoji; sin volver a limpiarlo, que
+// borraría como etiqueta lo que era una entidad ("&lt;grande&gt;") (auditoría U-1)
+function cutWebText(text, max) {
+  return Array.from(text.trim()).slice(0, max).join('').trim();
 }
 
 // Sin mayúsculas ni tildes, para comparar palabras de la web
@@ -3222,7 +3228,7 @@ const WEB_WORD = /^\s*(\p{L}+\.?)(?=[^\p{L}]|$)/u;
 function parseWebIngredient(value) {
   const line = cleanWebText(value).normalize('NFC');
   if (!line) return null;
-  const whole = { nombre: cleanWebText(line, 200), cantidad: null, unidad: null };
+  const whole = { nombre: cutWebText(line, 200), cantidad: null, unidad: null };
   const number = WEB_NUMBER.exec(line);
   if (!number) return whole;
   let amount = parseAmountText(number[1].replace(/\s*\/\s*/, '/').replace(/\s+/g, ' '));
@@ -3249,7 +3255,7 @@ function parseWebIngredient(value) {
       unit = WEB_UNITS[form];
     }
   }
-  const nombre = cleanWebText(rest, 200);
+  const nombre = cutWebText(rest, 200);
   return nombre ? { nombre, cantidad: amount, unidad: unit } : whole;
 }
 
