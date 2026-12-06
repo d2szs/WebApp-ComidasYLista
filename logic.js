@@ -464,6 +464,24 @@ function keysDefined(url, key) {
     && !key.includes('YOUR_PUBLIC_KEY');
 }
 
+// Proyecto de Supabase según la dirección de la app (solo claves públicas).
+// Solo http://localhost:8502 exacto usa el de pruebas; todo lo demás, el real
+// (ver specs/040-entorno-pruebas/cambio.md § D-1).
+const REAL_BACKEND = {
+  url: 'https://beyarsihdhzpxzvsxeep.supabase.co',
+  key: 'sb_publishable_BLEWWv74RigJ6Jo977E59A_2vs3nYk2',
+};
+const TEST_BACKEND = {
+  url: 'https://dqbuosgorgrevafdizgj.supabase.co',
+  key: 'sb_publishable_zrcqvTpsTs13-T1MamlEfg_bsPEu_RD',
+};
+const TEST_ORIGIN = 'http://localhost:8502';
+
+function backendFor(origin) {
+  const test = origin === TEST_ORIGIN;
+  return { ...(test ? TEST_BACKEND : REAL_BACKEND), test };
+}
+
 // Texto de la pantalla "No se puede conectar", o null si todo va bien.
 // check: { libraryLoaded, keysDefined, status, online }; status es null si el servidor no
 // responde; online es navigator.onLine leído después (sin el campo, como con red).
@@ -3795,7 +3813,7 @@ if (typeof module !== 'undefined') {
     personsFromField, savedPersons, personsText,
     flattenLineBreaks, cleanIngredientName, checkAmount, formatQuantity,
     parseAmountText, formatAmount, amountFieldText, amountFromField, pickedAmountFields,
-    keysDefined, configMessage, loginInputError, isNetworkError, translateLoginError,
+    keysDefined, backendFor, configMessage, loginInputError, isNetworkError, translateLoginError,
     translateError, syncStatusAction, isOtherMeal, wasDeleted,
     duplicateMessage, saveErrorMessage,
     RECOVERY_SENT_MESSAGE, recoveryInputError, translateRecoveryError,
