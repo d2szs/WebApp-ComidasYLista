@@ -2020,7 +2020,7 @@ function usedTags(recipes) {
 }
 
 // Recetas que cumplen a la vez la búsqueda (nombre o nombre de un ingrediente; vacía, todas),
-// alguna de las etiquetas marcadas (equivalentes) y el tiempo máximo (sin tiempo, fuera)
+// todas las etiquetas marcadas (equivalentes; 041 C-1) y el tiempo máximo (sin tiempo, fuera)
 // (C-7 a C-10; la búsqueda no mira etiquetas, D-20)
 function filterRecipes(recipes, { text = '', tags = [], maxTime = null } = {}) {
   const searching = searchKey(text) !== '';
@@ -2028,7 +2028,10 @@ function filterRecipes(recipes, { text = '', tags = [], maxTime = null } = {}) {
   return recipes.filter((recipe) => {
     if (searching && !matchesWord(recipe.nombre, text)
       && !(recipe.ingredientes || []).some((ing) => matchesWord(ing.nombre, text))) return false;
-    if (marked.size && !(recipe.etiquetas || []).some((tag) => marked.has(articleKey(tag)))) return false;
+    if (marked.size) {
+      const own = new Set((recipe.etiquetas || []).map(articleKey));
+      for (const tag of marked) if (!own.has(tag)) return false;
+    }
     if (maxTime !== null && !(recipe.tiempo && recipe.tiempo <= maxTime)) return false;
     return true;
   });
