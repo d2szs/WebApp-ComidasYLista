@@ -2579,6 +2579,14 @@ function plannedText(name, type, isoDate, today) {
 // puntos y los pasos de su tour (D-1). Los textos sirven para cualquier usuario (C-9).
 const NEWS = [
   {
+    version: '6.7.1',
+    date: '2026-12-08',
+    points: [
+      'En Recetas, al marcar varias etiquetas salen solo las recetas que las tienen todas: por ejemplo, ensalada y pescado para ver las ensaladas con pescado.',
+    ],
+    tour: [],
+  },
+  {
     version: '6.7',
     date: '2026-12-06',
     points: [
