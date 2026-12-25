@@ -2579,6 +2579,14 @@ function plannedText(name, type, isoDate, today) {
 // puntos y los pasos de su tour (D-1). Los textos sirven para cualquier usuario (C-9).
 const NEWS = [
   {
+    version: '6.7.2',
+    date: '2026-12-25',
+    points: [
+      'En Recetas, y al elegir una receta para una comida, toca ✕ en «Buscar por nombre o ingrediente» para borrar lo escrito de una vez.',
+    ],
+    tour: [],
+  },
+  {
     version: '6.7.1',
     date: '2026-12-08',
     points: [
