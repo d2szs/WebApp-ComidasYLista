@@ -611,6 +611,24 @@ input:focus, select:focus, textarea:focus { outline: 2px solid var(--color-prima
 /* ===== Recetas (026) ===== */
 .recipes { max-width: var(--max-width); margin: 0 auto; padding: var(--space) var(--space) 6rem; }
 .recipe-filters { display: grid; gap: 0.5rem; margin-bottom: var(--space); }
+/* ✕ dentro del campo, solo con algo escrito (042 C-1, C-2, D-2); el texto acaba antes (C-9) */
+.recipe-search-field { position: relative; min-width: 0; }
+.recipe-search-field input { padding-right: 2.75rem; text-overflow: ellipsis; }
+.recipe-search-clear {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  width: 2.5rem;
+  padding: 0;
+  border: none;
+  border-radius: calc(var(--radius) - 4px);
+  background: none;
+  color: var(--color-text-muted);
+  cursor: pointer;
+}
+.recipe-search-clear:focus-visible { outline: 2px solid var(--color-primary); outline-offset: -2px; }
+.recipe-search-field input:placeholder-shown + .recipe-search-clear { display: none; }
 .recipe-filter-row { display: flex; flex-wrap: wrap; align-items: center; gap: 0.4rem; }
 .recipe-filter-label { font-size: var(--text-small); color: var(--color-text-muted); }
 .recipe-select { width: auto; min-height: 2.5rem; }

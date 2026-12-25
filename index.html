@@ -254,7 +254,10 @@
       <div id="recipe-browse" class="recipe-browse">
       <!-- 026 C-7 a C-11: buscar, etiquetas, tiempo y orden; solo con alguna receta -->
       <div id="recipe-filters" class="recipe-filters" hidden>
-        <input type="text" id="recipe-search" maxlength="200" placeholder="Buscar por nombre o ingrediente" aria-label="Buscar por nombre o ingrediente" autocomplete="off" enterkeyhint="search">
+        <div class="recipe-search-field"> <!-- 042: ✕ para vaciarlo; lo muestra el CSS (D-2) -->
+          <input type="text" id="recipe-search" maxlength="200" placeholder="Buscar por nombre o ingrediente" aria-label="Buscar por nombre o ingrediente" autocomplete="off" enterkeyhint="search">
+          <button type="button" id="recipe-search-clear" class="recipe-search-clear" aria-label="Borrar la búsqueda">✕</button>
+        </div>
         <div id="recipe-tags-row" class="recipe-filter-row">
           <!-- 029 C-1 a C-6: plegado, solo las marcadas; desplegado, todas -->
           <button type="button" id="recipe-tags-toggle" class="recipe-tags-toggle" aria-expanded="false" aria-controls="recipe-tags">Etiquetas ▾</button>
@@ -406,7 +409,10 @@
       <p id="picker-notice" class="error-message picker-notice" role="status" hidden></p>
       <div class="recipe-browse">
         <div id="picker-filters" class="recipe-filters" hidden>
-          <input type="text" id="picker-search" maxlength="200" placeholder="Buscar por nombre o ingrediente" aria-label="Buscar por nombre o ingrediente" autocomplete="off" enterkeyhint="search">
+          <div class="recipe-search-field"> <!-- 042: ✕ para vaciarlo; lo muestra el CSS (D-2) -->
+            <input type="text" id="picker-search" maxlength="200" placeholder="Buscar por nombre o ingrediente" aria-label="Buscar por nombre o ingrediente" autocomplete="off" enterkeyhint="search">
+            <button type="button" id="picker-search-clear" class="recipe-search-clear" aria-label="Borrar la búsqueda">✕</button>
+          </div>
           <div id="picker-tags-row" class="recipe-filter-row">
             <button type="button" id="picker-tags-toggle" class="recipe-tags-toggle" aria-expanded="false" aria-controls="picker-tags">Etiquetas ▾</button>
             <div id="picker-tags" class="recipe-tags" role="group" aria-label="Etiquetas"></div>

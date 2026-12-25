@@ -1447,6 +1447,13 @@ function onRecipeSearch() {
   renderRecipes();
 }
 
+// ✕ de un campo de búsqueda: lo vacía, repinta la lista y deja el cursor en él (042 C-3, C-4)
+function clearRecipeSearch(inputId, onSearch) {
+  $(inputId).value = '';
+  onSearch();
+  $(inputId).focus();
+}
+
 function onRecipeTime() {
   const value = $('recipe-time').value;
   recipeState.maxTime = value === '' ? null : Number(value);
@@ -1666,6 +1673,7 @@ function setupRecipePicker() {
   $('picker-close').addEventListener('click', closeRecipePicker); // C-16
   $('recipe-picker').addEventListener('close', onRecipePickerClosed);
   $('picker-search').addEventListener('input', onPickerSearch);
+  $('picker-search-clear').addEventListener('click', () => clearRecipeSearch('picker-search', onPickerSearch)); // 042 C-7
   $('picker-tags-toggle').addEventListener('click', () => toggleRecipeTagsOpen(recipePicker));
   $('picker-time').addEventListener('change', onPickerTime);
   $('picker-order').addEventListener('change', onPickerOrder);
@@ -7210,6 +7218,7 @@ function bindEvents() {
   }));
   $('saved-toggle').addEventListener('click', toggleSaved);
   $('recipe-search').addEventListener('input', onRecipeSearch); // 026 C-7
+  $('recipe-search-clear').addEventListener('click', () => clearRecipeSearch('recipe-search', onRecipeSearch)); // 042 C-3
   $('recipe-tags-toggle').addEventListener('click', () => toggleRecipeTagsOpen(recipeScreen)); // 029 C-2
   $('recipe-time').addEventListener('change', onRecipeTime); // C-9
   $('recipe-order').addEventListener('change', onRecipeOrder); // C-11, C-41
